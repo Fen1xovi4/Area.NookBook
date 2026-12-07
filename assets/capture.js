@@ -300,14 +300,17 @@
 
       // ── текстура: кадр по bbox контура, фон — средний цвет раскраски ──
       var cropW = cropMM.x1 - cropMM.x0, cropH = cropMM.y1 - cropMM.y0;
-      var TH = Math.round(TEX_W * cropH / cropW);
+      // Высокие узкие игрушки ёлки (сосулька) — не выше 2048 px: дальше файл
+      // тяжёлый, а часть телефонов такую текстуру не примет.
+      var TW = Math.min(TEX_W, Math.round(TEX_W * 2 * cropW / cropH));
+      var TH = Math.round(TW * cropH / cropW);
       var tex = document.createElement('canvas');
-      tex.width = TEX_W; tex.height = TH;
+      tex.width = TW; tex.height = TH;
       var tctx = tex.getContext('2d');
 
       function mmToTex(p) {   // модельные (z,y) → пиксели текстуры
         return [
-          (st.ox + st.scale * p[0] - cropMM.x0) / cropW * TEX_W,
+          (st.ox + st.scale * p[0] - cropMM.x0) / cropW * TW,
           (st.oy - st.scale * p[1] - cropMM.y0) / cropH * TH
         ];
       }
@@ -318,9 +321,9 @@
       // Контур стал тоньше и светлее, поэтому и полоса уже: у рыбки остаётся
       // больше детского рисунка по краю.
       var TRIM_MM = 1.8;
-      var pxPerMMTex = TEX_W / cropW;
+      var pxPerMMTex = TW / cropW;
       var maskCv = document.createElement('canvas');
-      maskCv.width = TEX_W; maskCv.height = TH;
+      maskCv.width = TW; maskCv.height = TH;
       var mctx = maskCv.getContext('2d');
       contourPath(mctx, fish, mmToTex);
       mctx.fillStyle = '#fff';
@@ -331,14 +334,14 @@
       mctx.lineJoin = 'round';
       mctx.lineCap = 'round';
       mctx.stroke();
-      var mask = mctx.getImageData(0, 0, TEX_W, TH).data;
+      var mask = mctx.getImageData(0, 0, TW, TH).data;
 
       tctx.drawImage(sheet,
         cropMM.x0 * PX_PER_MM, cropMM.y0 * PX_PER_MM, cropW * PX_PER_MM, cropH * PX_PER_MM,
-        0, 0, TEX_W, TH);
-      var img = tctx.getImageData(0, 0, TEX_W, TH);
+        0, 0, TW, TH);
+      var img = tctx.getImageData(0, 0, TW, TH);
       var d = img.data;
-      var N = TEX_W * TH;
+      var N = TW * TH;
 
       var filled = new Uint8Array(N);
       var ar = [0, 0, 0], an = 0;
@@ -357,14 +360,14 @@
         var next = new Uint8Array(filled);
         var changed = false;
         for (var y = 0; y < TH; y++) {
-          for (var x = 0; x < TEX_W; x++) {
-            var i = y * TEX_W + x;
+          for (var x = 0; x < TW; x++) {
+            var i = y * TW + x;
             if (filled[i]) continue;
             var sr = 0, sg = 0, sb = 0, c = 0;
             if (x > 0 && filled[i - 1]) { sr += d[(i - 1) * 4]; sg += d[(i - 1) * 4 + 1]; sb += d[(i - 1) * 4 + 2]; c++; }
-            if (x < TEX_W - 1 && filled[i + 1]) { sr += d[(i + 1) * 4]; sg += d[(i + 1) * 4 + 1]; sb += d[(i + 1) * 4 + 2]; c++; }
-            if (y > 0 && filled[i - TEX_W]) { sr += d[(i - TEX_W) * 4]; sg += d[(i - TEX_W) * 4 + 1]; sb += d[(i - TEX_W) * 4 + 2]; c++; }
-            if (y < TH - 1 && filled[i + TEX_W]) { sr += d[(i + TEX_W) * 4]; sg += d[(i + TEX_W) * 4 + 1]; sb += d[(i + TEX_W) * 4 + 2]; c++; }
+            if (x < TW - 1 && filled[i + 1]) { sr += d[(i + 1) * 4]; sg += d[(i + 1) * 4 + 1]; sb += d[(i + 1) * 4 + 2]; c++; }
+            if (y > 0 && filled[i - TW]) { sr += d[(i - TW) * 4]; sg += d[(i - TW) * 4 + 1]; sb += d[(i - TW) * 4 + 2]; c++; }
+            if (y < TH - 1 && filled[i + TW]) { sr += d[(i + TW) * 4]; sg += d[(i + TW) * 4 + 1]; sb += d[(i + TW) * 4 + 2]; c++; }
             if (c) {
               d[i * 4] = sr / c; d[i * 4 + 1] = sg / c; d[i * 4 + 2] = sb / c;
               next[i] = 1;

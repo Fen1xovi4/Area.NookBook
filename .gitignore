@@ -13,6 +13,22 @@
 assets/models/**
 !assets/models/README.md
 
+# Ёлка: в репозиторий идёт только код. Модели, картинки, листы и PDF с ними —
+# мимо: автор их не публиковал. Живут локально и на сервере.
+assets/xmas/**/*.glb
+assets/xmas/**/*.png
+assets/xmas/**/*.jpg
+assets/xmas/**/*.webp
+assets/xmas/**/*.svg
+assets/pdf/xmas.*.pdf
+assets/pdf/one/ball-*.pdf
+assets/pdf/one/bell-*.pdf
+assets/pdf/one/icicle-*.pdf
+assets/pdf/one/cane-*.pdf
+assets/pdf/one/pinecone-*.pdf
+assets/pdf/one/bow-*.pdf
+assets/pdf/one/garland.*.pdf
+
 # Черновики, скачанные модели и старые демки. Часть моделей оттуда —
 # Personal Use или вовсе без внятной лицензии, поэтому папка целиком мимо
 # репозитория. Что там лежит и на каких правах — assets/models/README.md.

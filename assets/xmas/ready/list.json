@@ -1,0 +1,96 @@
+{
+ "patterns": [
+  "red-stripes",
+  "blue-snow",
+  "green-dots",
+  "candy",
+  "paisley",
+  "hearts",
+  "pink-stars",
+  "village",
+  "zigzag",
+  "holly",
+  "harlequin",
+  "folk"
+ ],
+ "garlands": [
+  {
+   "id": "warm",
+   "colors": [
+    "#ffd27a",
+    "#ffd27a",
+    "#ffd27a",
+    "#ffd27a",
+    "#ffd27a",
+    "#ffd27a",
+    "#ffd27a",
+    "#ffd27a"
+   ]
+  },
+  {
+   "id": "multi",
+   "colors": [
+    "#ff3b3b",
+    "#ffd23b",
+    "#3bd16f",
+    "#3b8bff",
+    "#ff3b3b",
+    "#ffd23b",
+    "#3bd16f",
+    "#3b8bff"
+   ]
+  },
+  {
+   "id": "blue",
+   "colors": [
+    "#3b8bff",
+    "#9fd2ff",
+    "#3b8bff",
+    "#9fd2ff",
+    "#3b8bff",
+    "#9fd2ff",
+    "#3b8bff",
+    "#9fd2ff"
+   ]
+  },
+  {
+   "id": "redgold",
+   "colors": [
+    "#ff3434",
+    "#ffc53b",
+    "#ff3434",
+    "#ffc53b",
+    "#ff3434",
+    "#ffc53b",
+    "#ff3434",
+    "#ffc53b"
+   ]
+  },
+  {
+   "id": "pinkviolet",
+   "colors": [
+    "#ff5fb8",
+    "#9b5cff",
+    "#ff5fb8",
+    "#9b5cff",
+    "#ff5fb8",
+    "#9b5cff",
+    "#ff5fb8",
+    "#9b5cff"
+   ]
+  },
+  {
+   "id": "icewhite",
+   "colors": [
+    "#e8f4ff",
+    "#e8f4ff",
+    "#e8f4ff",
+    "#e8f4ff",
+    "#e8f4ff",
+    "#e8f4ff",
+    "#e8f4ff",
+    "#e8f4ff"
+   ]
+  }
+ ]
+}

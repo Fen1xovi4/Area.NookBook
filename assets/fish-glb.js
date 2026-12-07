@@ -205,7 +205,8 @@
       loader.load(spec.url,
         function (gltf) {
           spec.gltf = gltf;
-          spec.info = spec.frame === 'identity'
+          // canonical — так просят о том же персонажи ёлки (assets/xmas/delivery.js)
+          spec.info = spec.frame === 'identity' || spec.canonical
             ? normalizeIdentity(gltf.scene, spec.length, spec.lengthAxis)
             : normalizeFish(gltf.scene, spec.length,
                 typeof spec.headAtMax === 'boolean' ? { headAtMax: spec.headAtMax } : skelOf(gltf));

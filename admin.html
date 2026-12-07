@@ -140,6 +140,32 @@
   /* Половинки для меню: фон и рыбки — разные пункты, и путать их незачем. */
   body.only-bg .grid, body.only-bg .empty, body.only-bg .clearrow,
   body.only-fish .settings { display: none; }
+  body.xmas .settings { display: none; }   /* у ёлки фон свой — выбирать нечего */
+  /* Ёлка: настройки (меню → «Настройки», ?only=settings) — кто приносит
+     игрушки, свои аквариумы галочками, хоровод (01.12.2026) */
+  body.xmas:not(.only-fish) .settings.carriers:not([hidden]) { display: block; }
+  body.only-settings .grid, body.only-settings .empty, body.only-settings .clearrow { display: none !important; }
+  .carriers .label + .label, .carriers .sub { margin-top: 18px; }
+  .carriers .modes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+  .carriers .modes label.citem { align-items: flex-start; }
+  .carriers .modes .ctext { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+  .carriers .modes .ctext i { font-style: normal; color: var(--muted); font-size: 13px; }
+  .carriers label.citem:has(input:checked) { border-color: var(--accent); }
+  .carriers .mine[hidden], .carriers .warn[hidden] { display: none; }
+  .carriers label.citem.dim .cname { opacity: .6; }
+  .carriers .warn { color: #ffcf6b; font-size: 13px; line-height: 1.45; margin: 10px 0 0; }
+  .carriers .mine { margin: 0 0 6px 28px; }
+  .carriers .note { color: var(--muted); font-size: 13px; margin: 0 0 12px; line-height: 1.45; }
+  .carriers .clist { display: flex; flex-direction: column; gap: 8px; }
+  .carriers label.citem {
+    display: flex; align-items: center; gap: 10px; cursor: pointer;
+    padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px;
+    background: rgba(10, 34, 51, .6);
+  }
+  .carriers label.citem input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .carriers .cname { flex: 1; }
+  .carriers .cnum { color: var(--muted); font-size: 13px; }
+  .carriers .cstate { color: var(--muted); font-size: 13px; margin-top: 8px; min-height: 1em; }
   body.embed .wrap { padding: 4px 4px 8px; }
   body.embed .gate { position: absolute; }
   body.embed .gaterow a { display: none; }
@@ -211,6 +237,29 @@
     <input type="file" id="bg-file" accept="image/png,image/jpeg,image/webp" hidden>
   </div>
 
+  <div class="settings block carriers" id="carriers" hidden>
+    <span class="label" data-t="xadm.carriers.title"></span>
+    <div class="modes" id="cmodes">
+      <label class="citem"><input type="radio" name="cmode" value="festive">
+        <span class="ctext"><b data-t="xadm.mode.festive"></b><i data-t="xadm.mode.festive.sub"></i></span></label>
+      <label class="citem"><input type="radio" name="cmode" value="mine">
+        <span class="ctext"><b data-t="xadm.mode.mine"></b><i data-t="xadm.mode.mine.sub"></i></span></label>
+      <div class="mine" id="cmine" hidden>
+        <p class="note" data-t="xadm.carriers.text"></p>
+        <div class="clist" id="clist"></div>
+        <p class="warn" id="cwarn" hidden></p>
+      </div>
+      <label class="citem"><input type="radio" name="cmode" value="none">
+        <span class="ctext"><b data-t="xadm.mode.none"></b><i data-t="xadm.mode.none.sub"></i></span></label>
+    </div>
+    <span class="label sub" data-t="xadm.round.title"></span>
+    <div class="modes">
+      <label class="citem"><input type="checkbox" id="cround">
+        <span class="ctext"><b data-t="xadm.round"></b><i data-t="xadm.round.sub"></i></span></label>
+    </div>
+    <div class="cstate" id="cstate"></div>
+  </div>
+
   <div class="grid" id="grid"></div>
 
   <div class="empty" id="empty" hidden>
@@ -231,6 +280,10 @@
 <script src="/vendor/GLTFLoader.js"></script>
 <script src="/assets/fish-frame.js"></script>
 <script src="/assets/fish-thumbs.js"></script>
+<!-- ёлка: в карточке готовая игрушка, а не вырезанный рисунок -->
+<script src="/assets/xmas/bake.js"></script>
+<script src="/assets/xmas/garland.js"></script>
+<script src="/assets/xmas/ornament3d.js"></script>
 <script src="/assets/modal.js"></script>
 <script src="/assets/tank.js"></script>
 <script>
@@ -275,8 +328,20 @@
   // ── имя аквариума ──
   var meta = { id: Tank.id, name: I18N.t('home.create.value') };
 
+  // Ёлка (meta.world 'xmas'): те же экраны, слова про игрушки — ключи с приставкой x (xadm.*)
+  var XMAS = false;
+  var XADM = ['adm.fish.count', 'adm.fish.del.title', 'adm.fish.del.painted', 'adm.empty', 'adm.empty.sub', 'adm.clear', 'adm.clear.title', 'adm.clear.text'];
+  function T(k, v) { return I18N.t(XMAS && XADM.indexOf(k) >= 0 ? 'x' + k : k, v); }
+  function relabelXmas() {
+    document.body.classList.add('xmas');
+    document.querySelectorAll('[data-t]').forEach(function (el) {
+      var k = el.getAttribute('data-t'); if (XADM.indexOf(k) >= 0) el.setAttribute('data-t', 'x' + k);
+    });
+    I18N.apply(document);
+  }
+
   function renderMeta() {
-    var ico = { aquarium: '🐠', garden: '🦋', football: '⚽', space: '🚀' }[meta.world] || '🐠';
+    var ico = { aquarium: '🐠', garden: '🦋', football: '⚽', space: '🚀', xmas: '🎄' }[meta.world] || '🐠';
     document.getElementById('tank-name').textContent = ico + ' ' + meta.name;
     document.title = meta.name + ' — ' + I18N.t('adm.title');
   }
@@ -315,10 +380,129 @@
           bgLabel.textContent = I18N.t('adm.bg.' + m.world);
         }
       }
+      if (m.world === 'xmas' && !XMAS) { XMAS = true; relabelXmas(); refresh(); }
       renderMeta();
       checkAccess();
+      if (XMAS) loadCarriers();
     })
     .catch(function () {});
+
+  // ── ёлка: кто приносит игрушки ──
+  // Свои рыбные аквариумы (из списка этого браузера и уже выбранные раньше)
+  // галочками. Отмеченные уходят в настройки ёлки (meta.carriersFrom), и
+  // игрушки на всех экранах приносят раскрашенные там рыбки; без отметок —
+  // праздничные персонажи. Сохраняем сразу, по щелчку.
+  var carrierSel = [];
+  function loadCarriers() {
+    var box = document.getElementById('carriers'), list = document.getElementById('clist');
+    setModeUi(meta.carriers || 'festive', meta.round !== false);
+    box.hidden = false;
+    // отмеченные аквариумы — коды, их сервер отдаёт только по паролю
+    // без пароля не спрашиваем: пустая попытка засчиталась бы промахом
+    if (meta.locked && !Tank.pass()) { carrierSel = []; return listCarriers(); }
+    Tank.send(Tank.api + '/carriers/config', { method: 'GET' })
+      .then(function (r) { return r.ok ? r.json() : {}; }, function () { return {}; })
+      .then(function (c) { carrierSel = Array.isArray(c.carriersFrom) ? c.carriersFrom : []; savedSel = carrierSel.slice(); listCarriers(); });
+  }
+  var savedSel = [], cRows = [];
+  var CARRIERS_MAX = 5;   // как на сервере
+  // галочки — ровно то, что сохранено (сервер мог обрезать список или отказать)
+  function syncChecks() {
+    cRows.forEach(function (row) {
+      row.cb.checked = carrierSel.indexOf(row.id) >= 0;
+      row.cb.disabled = !row.cb.checked && carrierSel.length >= CARRIERS_MAX;
+    });
+  }
+  function listCarriers() {
+    var list = document.getElementById('clist');
+    cRows = [];
+    var ids = Tank.known().concat(carrierSel).filter(function (x, i, a) { return x !== Tank.id && a.indexOf(x) === i; });
+    // Носят только нарисованные рыбки: взятые готовыми из набора — нет
+    // (их и так видно в любом аквариуме). Считаем нарисованных отдельно.
+    var json = function (u) { return fetch(u).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }); };
+    Promise.all(ids.map(function (tid) {
+      return Promise.all([json('/api/t/' + tid + '/meta'), json('/api/t/' + tid + '/fish')]).then(function (a) {
+        if (a[0]) a[0].drawn = (Array.isArray(a[1]) ? a[1] : []).filter(function (f) { return f && f.type !== 'pack'; }).length;
+        return a[0];
+      });
+    })).then(function (metas) {
+      list.innerHTML = '';
+      var tanks = metas.filter(function (m) { return m && (m.world || 'aquarium') === 'aquarium'; });
+      if (!tanks.length) {
+        var p = document.createElement('p'); p.className = 'note'; p.setAttribute('data-t', 'xadm.carriers.none');
+        p.textContent = I18N.t('xadm.carriers.none'); list.appendChild(p);
+        return;
+      }
+      tanks.forEach(function (m) {
+        var lab = document.createElement('label'); lab.className = 'citem';
+        var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = carrierSel.indexOf(m.id) >= 0;
+        var nm = document.createElement('span'); nm.className = 'cname'; nm.textContent = '🐠 ' + m.name;
+        var n = document.createElement('span'); n.className = 'cnum';
+        n.textContent = m.drawn ? I18N.t('xadm.carriers.n', { n: m.drawn }) : I18N.t('xadm.carriers.n0');
+        drawnBy[m.id] = m.drawn;
+        if (!m.drawn) lab.classList.add('dim');
+        lab.append(cb, nm, n); list.appendChild(lab);
+        cRows.push({ id: m.id, cb: cb });
+        cb.addEventListener('change', function () {
+          carrierSel = carrierSel.filter(function (x) { return x !== m.id; });
+          if (cb.checked) carrierSel.push(m.id);
+          saveCarriers();
+        });
+      });
+      syncChecks();
+      warnNoDrawn();
+    });
+  }
+  // «Мои рыбки», а носить некому — игрушки несут герои; говорим об этом прямо
+  var drawnBy = {};
+  function warnNoDrawn() {
+    var w = document.getElementById('cwarn'), mine = (meta.carriers || 'festive') === 'mine';
+    var sum = carrierSel.reduce(function (a, id) { return a + (drawnBy[id] || 0); }, 0);
+    w.hidden = !mine || sum > 0;
+    w.textContent = I18N.t(carrierSel.length ? 'xadm.carriers.warn' : 'xadm.carriers.warn.none');
+  }
+  function setModeUi(mode, round) {
+    document.querySelectorAll('input[name=cmode]').forEach(function (r) { r.checked = r.value === mode; });
+    document.getElementById('cmine').hidden = mode !== 'mine';
+    document.getElementById('cround').checked = round;
+  }
+  document.querySelectorAll('input[name=cmode]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      if (!r.checked) return;
+      document.getElementById('cmine').hidden = r.value !== 'mine';
+      saveCarriers({ carriers: r.value });
+    });
+  });
+  document.getElementById('cround').addEventListener('change', function (e) {
+    saveCarriers({ round: e.target.checked });
+  });
+  function saveCarriers(patch) {
+    var st = document.getElementById('cstate');
+    st.textContent = '…';
+    Tank.send(Tank.api + '/meta', { method: 'PATCH', body: JSON.stringify(patch || { carriersFrom: carrierSel }) })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) { showGate('adm.gate.old'); throw new Error('auth'); }
+        if (!r.ok) throw new Error('status ' + r.status);
+        return r.json();
+      })
+      .then(function (m) {
+        meta = m; carrierSel = (m.carriersFrom || []).slice(); savedSel = carrierSel.slice();
+        setModeUi(m.carriers || 'festive', m.round !== false);
+        syncChecks();
+        warnNoDrawn();
+        st.textContent = I18N.t(m.carriers === 'mine' && !carrierSel.length ? 'xadm.carriers.saved.none' : 'xadm.saved');
+        // ёлка в этой же вкладке подхватит сразу, остальные экраны — в течение минуты
+        if (inFrame) try { window.parent.postMessage({ aqua: 'xmas-settings' }, location.origin); } catch (e) {}
+      })
+      .catch(function () {
+        // не сохранилось — экран возвращаем к сохранённому, иначе следующий щелчок
+        // молча отправил бы и эту правку
+        carrierSel = savedSel.slice();
+        setModeUi(meta.carriers || 'festive', meta.round !== false);
+        syncChecks();
+        st.textContent = I18N.t('xadm.carriers.err');
+      });
+  }
 
   // ── замок ──
   // Страницу не прячем целиком: всё, что на ней видно, и так отдаётся по
@@ -375,6 +559,7 @@
       if (r.ok) {
         Tank.setPass(Tank.id, value);
         gate.hidden = true;
+        if (XMAS) loadCarriers();   // теперь видно, какие аквариумы отмечены
         return;
       }
       return r.json().catch(function () { return {}; }).then(function (e) {
@@ -431,16 +616,67 @@
 
   var titles = {};          // вид → название на трёх языках, из манифеста раскрасок
   var manifestModels = {};  // вид → {name, url} для миниатюр неаквариумных готовых
-  fetch('/assets/coloring/manifest.json')
-    .then(function (r) { return r.json(); })
-    .then(function (m) {
-      m.fish.forEach(function (f) {
-        titles[f.name] = f.titles || { ru: f.title };
-        if (f.model) manifestModels[f.name] = { name: f.name, url: f.model };
+  var ORN = {};             // ёлка: вид листа → запись манифеста ёлки
+  Promise.all([
+    fetch('/assets/coloring/manifest.json').then(function (r) { return r.json(); }).catch(function () { return { fish: [] }; }),
+    fetch('/assets/xmas/manifest.json').then(function (r) { return r.json(); }).catch(function () { return {}; })
+  ]).then(function (all) {
+    all[0].fish.forEach(function (f) {
+      titles[f.name] = f.titles || { ru: f.title };
+      if (f.model) manifestModels[f.name] = { name: f.name, url: f.model };
+    });
+    (all[1].ornaments || []).forEach(function (o) { ORN[o.name] = o; titles[o.name] = o.titles; });
+    refresh();
+    // карточки, появившиеся до манифеста ёлки, — тоже готовой игрушкой
+    Object.keys(cardById).forEach(function (id) {
+      var c = cardById[id];
+      if (c._item) ornThumb(c.querySelector('img'), c._item, c);
+    });
+  });
+
+  // Ёлка: вместо вырезанного рисунка — игрушка, как она висит: стеклянный шар
+  // (bake.js), гирлянда горящими лампочками (garland.js), объёмная игрушка
+  // (ornament3d.js). По одной за раз; не вышло — остаётся рисунок.
+  var ornQueue = [], ornBusy = false, ornCap = null, ornLive = null;
+  function ornThumb(img, item, card) {
+    var o = ORN[item.kind];
+    if (!img || !o || item.type === 'pack' || (card && card._orn)) return;
+    if (card) card._orn = true;
+    ornQueue.push({ img: img, o: o }); pumpOrn();
+  }
+  function pumpOrn() {
+    if (ornBusy || !ornQueue.length) return;
+    ornBusy = true;
+    var job = ornQueue.shift();
+    var done = function () { ornBusy = false; pumpOrn(); };
+    var withCap = function (cb) {
+      if (ornCap) return cb();
+      var c = new Image(); c.onload = function () { ornCap = c; cb(); }; c.onerror = cb; c.src = '/assets/xmas/tex/cap.png';
+    };
+    var src = new Image();
+    src.onload = function () {
+      withCap(function () {
+        try {
+          var o = job.o, out = null;
+          if (o.shape === 'garland' && window.Garland) out = Garland.strip(Garland.colors(src, o), ornCap, 360).toDataURL();
+          else if (o.shape === 'model' && window.Orn3D) {
+            return Orn3D.load(o.model).then(function (m) {
+              try {
+                ornLive = ornLive || Orn3D.Live(256);
+                var h = ornLive.add(m, o, o.finish, Orn3D.drawingTexture(src));
+                job.img.src = ornLive.still(h).toDataURL(); ornLive.remove(h);
+              } catch (e) { /* нет WebGL — остаётся рисунок */ }
+              finally { done(); }
+            }, done);
+          } else if (window.bakeBall) out = bakeBall(src, ornCap, { size: 256, finish: o.finish, ribs: o.ribs }).toDataURL();
+          if (out) job.img.src = out;
+        } catch (e) { /* остаётся рисунок */ }
+        done();
       });
-      refresh();
-    })
-    .catch(refresh);
+    };
+    src.onerror = done;
+    src.src = job.img.src;
+  }
 
   var LOCALE = { ru: 'ru-RU', en: 'en-GB', pl: 'pl-PL' };
 
@@ -488,10 +724,10 @@
     card.querySelector('button').onclick = function () {
       var btn = this, shot = card.querySelector('img');
       Modal.confirm({
-        title: I18N.t('adm.fish.del.title'),
+        title: T('adm.fish.del.title'),
         // Про рисунок говорим отдельно: он единственный здесь
         // невосстановимый, и человеку важно знать, что копия остаётся.
-        text: I18N.t(pack ? 'adm.fish.del.pack' : 'adm.fish.del.painted'),
+        text: T(pack ? 'adm.fish.del.pack' : 'adm.fish.del.painted'),
         image: shot ? shot.src : null,
         caption: card.querySelector('.name').textContent
       }).then(function (ok) {
@@ -511,18 +747,23 @@
   var cardById = {};
 
   function refresh() {
+    if (ONLY === 'settings') return;   // в настройках ёлки сетка игрушек не нужна
     fetch(Tank.api + '/fish').then(function (r) { return r.json(); }).then(function (list) {
       var grid = document.getElementById('grid');
       var seen = {};
       document.getElementById('empty').hidden = list.length > 0;
       document.getElementById('clearrow').hidden = !list.length;
       document.getElementById('count').textContent =
-        list.length ? I18N.t('adm.fish.count', { n: list.length }) : '';
+        list.length ? T('adm.fish.count', { n: list.length }) : '';
 
       list.slice().reverse().forEach(function (item) {
         seen[item.id] = true;
         var card = cardById[item.id];
-        if (!card) card = cardById[item.id] = fishCard(item);
+        if (!card) {
+          card = cardById[item.id] = fishCard(item);
+          card._item = item;
+          ornThumb(card.querySelector('img'), item, card);
+        }
         // Русское название приезжает манифестом позже самой рыбки.
         card.querySelector('.name').textContent = fishName(item);
         // Перестановка готового узла картинку не перезагружает.
@@ -545,9 +786,9 @@
     var n = document.querySelectorAll('#grid .card').length;
     if (!n) return;
     Modal.confirm({
-      title: I18N.t('adm.clear.title'),
-      text: I18N.t('adm.clear.text', { n: n }),
-      confirmLabel: I18N.t('adm.clear')
+      title: T('adm.clear.title'),
+      text: T('adm.clear.text', { n: n }),
+      confirmLabel: T('adm.clear')
     }).then(function (ok) {
       if (!ok) return;
       Tank.send(Tank.api + '/fish', { method: 'DELETE' })

@@ -47,3 +47,8 @@
 | satellite (Satellite) | Poly by Google | [poly.pizza/m/1C3zb8Q9USk](https://poly.pizza/m/1C3zb8Q9USk) | CC-BY 3.0 |
 
 Планета, облака, атмосфера, звёзды и выхлопы ракет — процедурные, рисуются кодом сцены.
+
+## Ёлка (мир xmas)
+
+Сцена, картинки, листы и модели в `assets/xmas/` — автор [paper-aquarium](https://github.com/MrMoT9I/paper-aquarium)
+(aquarium.mrmot9i.com), используются с его разрешения. Модели сделаны им в Meshy.

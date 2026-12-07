@@ -21,7 +21,7 @@
 //
 // Общее для всех пространств:
 //   POST   /api/tanks {name, password?, world?} — создать → {id, name, created, world, password};
-//                           world: aquarium (по умолчанию) | garden | football,
+//                           world: aquarium (по умолчанию) | garden | football | space | xmas,
 //                           выбирается один раз и не меняется
 //   GET    /api/pack                  — покупные модели рыб [{name, title, url}]
 //
@@ -31,13 +31,17 @@
 //   POST   …/auth {password}          — проверить пароль
 //   POST   …/password {password}   🔒 — сменить пароль
 //   POST   …/preview {image}          — снимок сцены для карточки на главной
-//   PATCH  …/meta {name}           🔒 — переименовать
+//   PATCH  …/meta {name}           🔒 — переименовать; у ёлки ещё carriers, round, carriersFrom
 //   DELETE …                       🔒 — удалить аквариум целиком (в data/trash-tanks)
 //   GET    …/fish                     — список рыбок [{id, kind, created}]
 //   GET    …/fish/<fid>/texture.png   — текстура рыбки
 //   POST   …/fish {kind, texture, team?, face?} — добавить раскрашенную (dataURL
 //                                       png/jpeg); team red|blue и face — футбол
 //   POST   …/fish {type:'pack',model} — добавить покупную из пака
+//   POST   …/fish {…, carrierFish:{kind,texture}} — ёлка: игрушка и рыбка, которая её несёт
+//   GET    …/carriers                 — ёлка: рыбки-носильщики из аквариумов хозяина [{id, kind}]
+//   GET    …/carriers/<токен>/texture.png
+//   GET    …/carriers/config       🔒 — какие аквариумы отмечены
 //   DELETE …/fish/<fid>            🔒 — удалить одну рыбку
 //   DELETE …/fish                  🔒 — очистить аквариум
 //   GET    …/settings                 — настройки сцены + метки событий
@@ -74,6 +78,7 @@ const LIMITS = {
   tanks: Number(process.env.AQUA_MAX_TANKS) || 200,          // всего аквариумов
   tanksPerHour: Number(process.env.AQUA_TANKS_PER_HOUR) || 5, // с одного адреса
   fish: Number(process.env.AQUA_MAX_FISH) || 40,             // рыбок в аквариуме
+  toys: Number(process.env.AQUA_MAX_TOYS) || 150,            // игрушек на ёлке
   backgrounds: Number(process.env.AQUA_MAX_BG) || 8,         // своих фонов
   fishBytes: 3 * 1024 * 1024,                                // картинка рыбки
   bgBytes: 6 * 1024 * 1024,                                  // картинка фона
@@ -253,13 +258,54 @@ function readMeta(t) {
 // Наружу отдаём без соли и хеша: в meta.json они соседи имени, а в ответе
 // им делать нечего. locked — есть ли у аквариума пароль вообще.
 function publicMeta(m) {
-  return { id: m.id, name: m.name, created: m.created, locked: !!m.hash, world: worldOf(m) };
+  const pub = { id: m.id, name: m.name, created: m.created, locked: !!m.hash, world: worldOf(m) };
+  // Ёлка: кто приносит игрушки и водят ли хоровод. Отмеченные аквариумы
+  // (carriersFrom) сюда не входят: это коды доступа, их видит только хозяин.
+  if (pub.world === 'xmas') {
+    pub.carriers = CARRIER_MODES.includes(m.carriers) ? m.carriers : 'festive';
+    pub.round = m.round !== false;
+  }
+  return pub;
 }
 
 // ── миры ───────────────────────────────────────────────────────────────────
 // Тип пространства выбирается при создании и больше не меняется. Старые
 // meta.json поля world не имеют — они аквариумы, как и всё, что было до миров.
-const WORLDS = ['aquarium', 'garden', 'football', 'space'];
+const WORLDS = ['aquarium', 'garden', 'football', 'space', 'xmas'];
+
+// ── ёлка ───────────────────────────────────────────────────────────────────
+// Игрушки на ёлке — те же записи, что рыбки в аквариуме: kind — вид листа из
+// assets/xmas/manifest.json, рядом texture. Носят их праздничные герои
+// ('festive'), рыбки из аквариумов хозяина ('mine') или никто ('none').
+const CARRIER_MODES = ['festive', 'mine', 'none'];
+const CARRIERS_MAX = 5;      // столько аквариумов можно отметить (и в admin.html)
+
+// Код аквариума — это доступ к нему, а ссылку на ёлку раздают всем. Поэтому
+// экран получает не «аквариум + рыбка», а токен, из которого код не достать.
+function carrierFish(t) {
+  const m = readMeta(t);
+  const out = [];
+  if (worldOf(m) !== 'xmas' || m.carriers !== 'mine') return out;
+  for (const id of m.carriersFrom || []) {
+    const from = tank(id);
+    if (!fs.existsSync(from.meta)) continue;            // аквариум удалили
+    for (const f of JSON.parse(fishPayload(from).body)) {
+      if (f.type === 'pack' || !f.kind) continue;       // носят только нарисованные
+      const token = crypto.createHmac('sha256', String(m.salt || t.id))
+        .update(id + '/' + f.id).digest('hex').slice(0, 20);
+      out.push({ token, kind: f.kind, file: path.join(from.fish, f.id + '.png') });
+    }
+  }
+  return out;
+}
+
+// Отметить можно только существующий аквариум с рыбками.
+function cleanCarriersFrom(list, selfId) {
+  return [...new Set(Array.isArray(list) ? list : [])]
+    .filter((id) => typeof id === 'string' && TANK_ID_RE.test(id) && id !== selfId &&
+      fs.existsSync(tank(id).meta) && worldOf(readMeta(tank(id))) === 'aquarium')
+    .slice(0, CARRIERS_MAX);
+}
 
 function worldOf(m) {
   return WORLDS.includes(m && m.world) ? m.world : 'aquarium';
@@ -473,6 +519,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.pdf': 'application/pdf',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -917,9 +964,17 @@ function handleTankApi(req, res, t, url) {
     return readBody(req, res, (data) => {
       const meta = readMeta(t);
       meta.name = String(data.name || '').trim().slice(0, 60) || meta.name;
+      const xmas = worldOf(meta) === 'xmas';
+      if (xmas) {
+        if (CARRIER_MODES.includes(data.carriers)) meta.carriers = data.carriers;
+        if (typeof data.round === 'boolean') meta.round = data.round;
+        if (Array.isArray(data.carriersFrom)) meta.carriersFrom = cleanCarriersFrom(data.carriersFrom, t.id);
+      }
       ensureTank(t);
       writeData(t.meta, JSON.stringify(meta));
-      send(res, 200, JSON.stringify(publicMeta(meta)));
+      const out = publicMeta(meta);
+      if (xmas) out.carriersFrom = meta.carriersFrom || [];   // сюда доходит только хозяин
+      send(res, 200, JSON.stringify(out));
     });
   }
 
@@ -941,6 +996,22 @@ function handleTankApi(req, res, t, url) {
     return subscribe(req, res, t, ev);
   }
 
+  if (req.method === 'GET' && url === '/carriers') {
+    return send(res, 200, JSON.stringify(carrierFish(t).map((f) => ({ id: f.token, kind: f.kind }))));
+  }
+
+  if (req.method === 'GET' && url === '/carriers/config') {
+    if (!authed(req, t, ev)) return denied(res, t, ev);
+    return send(res, 200, JSON.stringify({ carriersFrom: readMeta(t).carriersFrom || [] }));
+  }
+
+  const carMatch = url.match(/^\/carriers\/([0-9a-f]{20})\/texture\.png$/);
+  if (req.method === 'GET' && carMatch) {
+    const f = carrierFish(t).find((x) => x.token === carMatch[1]);
+    if (!f || !fs.existsSync(f.file)) return send(res, 404, '{"error":"not found"}');
+    return send(res, 200, fs.readFileSync(f.file), 'image/png');
+  }
+
   if (req.method === 'GET' && url === '/fish') {
     return sendPoll(req, res, fishPayload(t));
   }
@@ -959,8 +1030,11 @@ function handleTankApi(req, res, t, url) {
   //                  внутри модели.
   // У старых записей поля type нет — они раскрашенные по умолчанию.
   if (req.method === 'POST' && url === '/fish') {
-    if (listFish(t).length >= LIMITS.fish) {
-      return send(res, 409, JSON.stringify({ error: 'в аквариуме уже ' + LIMITS.fish + ' рыбок — тесно' }));
+    // Ёлка сама снимает старые игрушки, когда ветки кончились, поэтому её
+    // предел выше: он про место на диске, а не про тесноту на экране.
+    const max = worldOf(readMeta(t)) === 'xmas' ? LIMITS.toys : LIMITS.fish;
+    if (listFish(t).length >= max) {
+      return send(res, 409, JSON.stringify({ error: 'здесь уже ' + max + ' — тесно' }));
     }
     if (diskFull()) return send(res, 507, '{"error":"на сервере кончилось место"}');
     return readBody(req, res, (data) => {
@@ -988,6 +1062,17 @@ function handleTankApi(req, res, t, url) {
       if (tooHeavy(data.texture, LIMITS.fishBytes)) {
         return send(res, 413, '{"error":"картинка рыбки слишком тяжёлая"}');
       }
+      // Ёлка: вместе с игрушкой прислали рыбку, которая её принесёт. Рыбка —
+      // обычная запись, игрушка ссылается на неё полем carrier.
+      const own = worldOf(readMeta(t)) === 'xmas' ? data.carrierFish : null;
+      if (own) {
+        if (!own.kind || !/^data:image\/(png|jpeg);base64,/.test(own.texture || '')) {
+          return send(res, 400, '{"error":"рыбке нужны kind и texture"}');
+        }
+        if (tooHeavy(own.texture, LIMITS.fishBytes)) {
+          return send(res, 413, '{"error":"картинка рыбки слишком тяжёлая"}');
+        }
+      }
       ensureTank(t);
       // Множитель размера с ползунка на съёмке. Кламп обязателен: поле идёт
       // прямо в сцену, и рыбка «size: 100» заслонила бы весь аквариум.
@@ -999,6 +1084,13 @@ function handleTankApi(req, res, t, url) {
       // Белый список, а не String(): поле уходит прямо в сцену.
       if (data.team === 'red' || data.team === 'blue') rec.team = data.team;
       if (data.face === true) rec.face = true;
+      if (own) {
+        rec.carrier = fid + 'c';
+        writeData(path.join(t.fish, rec.carrier + '.png'), Buffer.from(own.texture.split(',')[1], 'base64'));
+        writeData(path.join(t.fish, rec.carrier + '.json'), JSON.stringify({
+          id: rec.carrier, kind: String(own.kind), size: 1, created: rec.created
+        }));
+      }
       writeData(path.join(t.fish, fid + '.json'), JSON.stringify(rec));
       console.log(`+ рыбка ${data.kind} в ${t.id} (${Math.round(png.length / 1024)} КБ) — всего ${listFish(t).length}`);
       notify(t);
@@ -1207,7 +1299,8 @@ const WORLD_PAGES = {
   aquarium: 'demos/realistic-tank.html',
   garden: 'demos/garden.html',
   football: 'demos/football.html',
-  space: 'demos/space.html'
+  space: 'demos/space.html',
+  xmas: 'demos/xmas.html'
 };
 
 function pageFor(url) {

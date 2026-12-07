@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ёлка</title>
+<link rel="stylesheet" href="/assets/ui.css">
+<link rel="stylesheet" href="/assets/world-page.css">
+</head>
+<body>
+
+<div class="loading" id="loading"></div>
+
+<!-- Сцена — ёлка подо льдом из апстрима (с разрешения автора): вода, ёлка
+     и игрушки в assets/xmas/. Здесь только меню миров и связка с сервером. -->
+<script src="/vendor/three.min.js"></script>
+<script src="/vendor/GLTFLoader.js"></script>
+<script src="/vendor/DRACOLoader.js"></script>
+<script src="/vendor/SkeletonUtils.js"></script>
+<script src="/vendor/RoomEnvironment.js"></script>
+<script src="/assets/i18n.js"></script>
+<script src="/vendor/qr.js"></script>
+<script src="/assets/fish-frame.js"></script>
+<script src="/assets/fish-glb.js"></script>
+<script src="/assets/modal.js"></script>
+<script src="/assets/tank.js"></script>
+<script src="/assets/xmas/bake.js"></script>
+<script src="/assets/xmas/water.js"></script>
+<script src="/assets/xmas/garland.js"></script>
+<script src="/assets/xmas/ornament3d.js"></script>
+<script src="/assets/xmas/tree.js"></script>
+<script src="/assets/xmas/delivery.js"></script>
+<script src="/assets/xmas/ready.js"></script>
+<script src="/assets/world-page.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ── список игрушек ───────────────────────────────────────────────────────
+  // Поток событий может открыться раньше, чем загрузится ёлка (вкладку
+  // показали посреди загрузки), поэтому последний список держим у себя.
+  var started = false, lastList = null, lastIds = null;
+
+  function applyList(list) {
+    lastList = list;
+    if (!started) return;
+    XmasTree.apply(list);
+    var ids = list.map(function (f) { return f.id; }).join();
+    if (ids === lastIds) return;
+    // Первый раз всё уже висит, дальше игрушку ещё несут — ждём дольше.
+    wantShot(lastIds === null ? 6 : 25);
+    lastIds = ids;
+  }
+
+  // ── снимок для карточки на главной ───────────────────────────────────────
+  // Вода — отдельный WebGL-холст, после кадра он пустой, поэтому снимок
+  // собирает сама сцена (XmasTree.snapshot), а не общий takeShot.
+  var SHOT_W = 480, SHOT_H = 270, shotTimer = null;
+
+  function wantShot(sec) {
+    clearTimeout(shotTimer);
+    shotTimer = setTimeout(shoot, sec * 1000);
+  }
+
+  function shoot() {
+    if (document.hidden) return;
+    var src;
+    try { src = XmasTree.snapshot(960); } catch (e) { return; }
+    var c = document.createElement('canvas');
+    c.width = SHOT_W; c.height = SHOT_H;
+    var k = Math.max(SHOT_W / src.width, SHOT_H / src.height);
+    var w = Math.min(src.width, SHOT_W / k), h = Math.min(src.height, SHOT_H / k);
+    c.getContext('2d').drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, SHOT_W, SHOT_H);
+    fetch(Tank.api + '/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: c.toDataURL('image/jpeg', 0.72) })
+    }).catch(function () { /* не критично */ });
+  }
+
+  // Настройки сохранили во врезке меню — этот экран подхватывает сразу,
+  // остальные в течение минуты (LINK.every в delivery.js).
+  addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data || e.data.aqua !== 'xmas-settings') return;
+    if (window.Delivery) Delivery.refreshLinked().catch(function () { /* подхватит сам */ });
+  });
+
+  WorldPage.boot({
+    world: 'xmas',
+    counter: 'toys',
+    settings: true,
+    hooks: {
+      init: function () {
+        return XmasTree.start().then(function () {
+          started = true;
+          document.getElementById('loading').hidden = true;
+          if (lastList) applyList(lastList);
+          // Носильщики грузятся следом: ёлка с игрушками видна сразу. Без них
+          // игрушки просто появляются на ветках, так что это не авария.
+          Delivery.init().catch(function (e) { console.error('носильщики не загрузились', e); });
+        });
+      },
+      applyList: applyList,
+      openPack: function (box) {
+        box.className = '';      // сетки внутри строит сам ready.js
+        XmasReady.open(box, { onDone: function () { WorldPage.hideMenu(); WorldPage.pollPainted(); } });
+      },
+      packBack: function () { return XmasReady.back(); }
+    }
+  });
+})();
+</script>
+</body>
+</html>

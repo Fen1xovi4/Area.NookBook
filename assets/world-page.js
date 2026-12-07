@@ -13,6 +13,11 @@
        spawnPainted(item, info, tex, done),  // done(handle|null); info — вид из манифеста
        removePainted(handle),
        onSettings(s)                    // опционально: пришли настройки с сервера
+       // ёлка: сцена сама сводит список (тогда spawn/remove не нужны)
+       applyList(list),
+       openPack(box), packBack()        // свой выбор готовых; packBack → true, если «назад» съеден
+     }, init может вернуть Promise — обновления начнутся после него
+     settings: true                     // пункт «Настройки» (admin ?only=settings)
      }
    })
 
@@ -36,9 +41,9 @@
   // Как в аквариуме, но без «покормить». «Готовый обитатель» и «фон» есть
   // не везде: у футбола окружение своё и игроки только раскрашенные —
   // эти два пункта показываются по табличкам ниже.
-  var HAS_PACK = { garden: true, space: true };   // готовые: виды манифеста со своей текстурой
+  var HAS_PACK = { garden: true, space: true, xmas: true };   // готовые: виды манифеста со своей текстурой
   var HAS_BG = { garden: true, space: true };     // фоны-картинки, как в аквариуме
-  var PACK_ICO = { garden: '🦋', space: '🚀' };   // значок пункта и заглушка миниатюры
+  var PACK_ICO = { garden: '🦋', space: '🚀', xmas: '🎄' };   // значок пункта и заглушка миниатюры
 
   function menuHtml() {
     return [
@@ -60,6 +65,8 @@
       '     <span class="ico">🖼️</span><span><b></b><i></i></span></button>',
       '   <button class="item" id="m-fish" type="button">',
       '     <span class="ico">🗑️</span><span><b></b><i></i></span></button>',
+      '   <button class="item" id="m-settings" type="button" hidden>',
+      '     <span class="ico">⚙️</span><span><b></b><i></i></span></button>',
       '   <button class="item" id="m-share" type="button">',
       '     <span class="ico">📺</span><span><b></b><i></i></span></button>',
       '   <button class="item" id="m-full" type="button">',
@@ -89,6 +96,10 @@
       '  <div id="menu-bg" hidden>',
       '   <button class="goback" id="m-bgback" type="button"></button>',
       '   <iframe class="capframe" id="bgframe"></iframe>',
+      '  </div>',
+      '  <div id="menu-settings" hidden>',
+      '   <button class="goback" id="m-setback" type="button"></button>',
+      '   <iframe class="capframe" id="settingsframe"></iframe>',
       '  </div>',
       '  <div id="menu-share" class="share" hidden>',
       '   <button class="goback" id="m-shareback" type="button"></button>',
@@ -124,6 +135,9 @@
     q('#m-print i').textContent = wt('menu.print.sub');
     q('#m-fish b').textContent = wt('menu.fish.title');
     q('#m-fish i').textContent = wt(lockedNoPass() ? 'menu.fish.sub.pass' : 'menu.fish.sub');
+    q('#m-settings b').textContent = I18N.t('xmas.settings.title');
+    q('#m-settings i').textContent = I18N.t('xmas.settings.sub');
+    q('#m-setback').textContent = I18N.t('menu.back');
     q('#m-share b').textContent = I18N.t('menu.share.title');
     q('#m-share i').textContent = I18N.t('menu.share.sub');
     q('#m-full b').textContent = I18N.t(document.fullscreenElement ? 'menu.full.exit' : 'menu.full.title');
@@ -168,7 +182,7 @@
   }
 
   function views() {
-    return ['menu-main', 'menu-capture', 'menu-print', 'menu-fish', 'menu-pack', 'menu-bg', 'menu-share']
+    return ['menu-main', 'menu-capture', 'menu-print', 'menu-fish', 'menu-pack', 'menu-bg', 'menu-settings', 'menu-share']
       .map(function (id) { return document.getElementById(id); });
   }
 
@@ -326,6 +340,7 @@
   function applyPainted(list) {
       if (!Array.isArray(list)) return;
       setCount(list.length);
+      if (hooks.applyList) return hooks.applyList(list);
       var alive = {};
       list.forEach(function (item) { alive[item.id] = true; });
 
@@ -623,7 +638,8 @@
       packItem.querySelector('.ico').textContent = PACK_ICO[opts.world] || '🐠';
       packItem.onclick = function () {
         showView('menu-pack', true);
-        fillPack();
+        if (hooks.openPack) hooks.openPack(document.getElementById('packgrid'));
+        else fillPack();
       };
     }
     if (HAS_BG[opts.world]) {
@@ -632,6 +648,14 @@
       bgItem.onclick = function () {
         showView('menu-bg', true);
         frameUp(document.getElementById('bgframe'), Tank.url + '/admin?embed=1&only=bg');
+      };
+    }
+    if (opts.settings && !DEMO) {
+      var setItem = document.getElementById('m-settings');
+      setItem.hidden = false;
+      setItem.onclick = function () {
+        showView('menu-settings', true);
+        frameUp(document.getElementById('settingsframe'), Tank.url + '/admin?embed=1&only=settings');
       };
     }
     document.getElementById('m-share').onclick = function () {
@@ -655,8 +679,11 @@
       // Состояние меняется и мимо кнопки (Esc, F11) — подпись держим свежей.
       document.addEventListener('fullscreenchange', applyTexts);
     }
-    ['m-capback', 'm-printback', 'm-fishback', 'm-packback', 'm-bgback', 'm-shareback'].forEach(function (id) {
-      document.getElementById(id).onclick = function () { showView('menu-main', false); };
+    ['m-capback', 'm-printback', 'm-fishback', 'm-packback', 'm-bgback', 'm-setback', 'm-shareback'].forEach(function (id) {
+      document.getElementById(id).onclick = function () {
+        if (id === 'm-packback' && hooks.packBack && hooks.packBack()) return;
+        showView('menu-main', false);
+      };
     });
     document.getElementById('m-close').onclick = hideMenu;
 
@@ -734,7 +761,7 @@
       if (e.origin !== location.origin || !e.data) return;
       if (e.data.aqua === 'fish-added') { pollPainted(); wantShot(2); }
       if (e.data.aqua === 'height' && e.data.height > 80) {
-        ['capframe', 'printframe', 'fishframe'].forEach(function (id) {
+        ['capframe', 'printframe', 'fishframe', 'settingsframe'].forEach(function (id) {
           var f = document.getElementById(id);
           if (e.source !== f.contentWindow) return;
           f.style.height = Math.min(e.data.height + 4, innerHeight * 0.78) + 'px';
@@ -769,13 +796,14 @@
         applyName(meta.name);
         tankLocked = !!meta.locked;
         applyTexts();
-        try {
-          hooks.init();
-        } catch (err) {
+        var crash = function (err) {
+          console.error(err);
           fail(I18N.t('tank.crash', { msg: String(err && err.message || err) }));
-          return;
-        }
-        initPainted();   // заодно запускает поток событий, см. startUpdates()
+        };
+        var ready;
+        try { ready = hooks.init(); } catch (err) { return crash(err); }
+        // initPainted заодно запускает поток событий, см. startUpdates()
+        if (ready && ready.then) ready.then(initPainted, crash); else initPainted();
       });
     }).catch(function () { fail(I18N.t('tank.noserver')); });
   }
@@ -787,6 +815,7 @@
     attachShots: attachShots,
     tickShots: tickShots,
     pollPainted: pollPainted,
+    hideMenu: hideMenu,
     specsOf: function () { return specs; },
     isTV: function () { return TV; },
     isDemo: function () { return DEMO; }

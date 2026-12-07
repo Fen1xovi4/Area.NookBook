@@ -24,6 +24,7 @@
 <div id="grid"></div>
 
 <script src="../assets/capture.js"></script>
+<script src="../assets/xmas/sheets.js"></script>
 <script>
 (function () {
   'use strict';
@@ -165,7 +166,13 @@
   var grid = document.getElementById('grid'), status = document.getElementById('status');
   var passed = 0, total = 0, failures = [];
 
-  fetch('/assets/coloring/manifest.json').then(function (r) { return r.json(); }).then(function (m) {
+  // ?xmas — набор ёлки (аквариумные рыбки + игрушки), без него — все наши
+  // листы. Вместе их гонять нельзя: часть меток совпадает, см. sheets.js.
+  var XMAS = new URLSearchParams(location.search).has('xmas');
+  Promise.all(['/assets/coloring/manifest.json', '/assets/xmas/manifest.json'].map(function (u) {
+    return fetch(u).then(function (r) { return r.json(); });
+  })).then(function (all) {
+    var m = XmasSheets.split(all[0], all[1], XMAS).main;
     var i = 0;
     (function next() {
       if (i >= m.fish.length) {

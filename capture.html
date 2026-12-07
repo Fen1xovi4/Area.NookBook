@@ -69,6 +69,14 @@
     border: 1px solid rgba(140, 200, 255, 0.25);
     background: #0a2233;
   }
+  /* ёлочный шар: уже готовая стеклянная игрушка, рамка ей не нужна */
+  .preview.ball {
+    display: block; width: 62%; max-width: 300px; margin: 10px auto 0;
+    border: 0; background: radial-gradient(closest-side, rgba(255, 210, 130, .22), transparent);
+  }
+  .preview.garland { display: block; border: 0; background: #0a1a30; }
+  .preview[hidden] { display: none; }
+  .step2 { color: #ffd27a; font-weight: 600; }
   .stage3d {
     width: 100%; aspect-ratio: 4 / 3; margin-top: 10px;
     border-radius: 16px; overflow: hidden; position: relative;
@@ -190,7 +198,9 @@
     <label class="big" for="file"><span data-t="cap.mode.color"></span><i data-t="cap.mode.color.sub"></i></label>
     <label class="big green" for="face-file" id="mode-face"><span data-t="cap.mode.face"></span><i data-t="cap.mode.face.sub"></i></label>
   </div>
+  <p class="step2" id="step2" data-t="xcap.step2" hidden></p>
   <label class="big" for="file" id="shoot-label" data-t="cap.shoot"></label>
+  <button class="big ghost nofish" data-t="xcap.nofish" hidden></button>
   <input type="file" id="file" accept="image/*" capture="environment">
   <input type="file" id="face-file" accept="image/*" capture="user">
   <p class="hintline" data-t="cap.hint"></p>
@@ -231,11 +241,12 @@
   <p class="fishname" id="p-name"></p>
   <div class="stage3d" id="stage3d"><div class="spin3d" id="spin3d" data-t="cap.reviving"></div></div>
   <img class="preview" id="p-img" data-t-alt="cap.photo" hidden>
+  <canvas class="preview ball" id="p-ball" hidden></canvas>
   <div class="boostrow" id="boost-row">
     <label for="boost" data-t="cap.boost"></label>
     <input type="range" id="boost" min="0" max="100" value="0">
   </div>
-  <div class="boostrow">
+  <div class="boostrow" id="size-row">
     <label for="size" data-t="cap.size"></label>
     <input type="range" id="size" min="50" max="150" value="100">
   </div>
@@ -249,13 +260,14 @@
     <input type="number" id="kit-number" inputmode="numeric" min="0" max="99" data-t-ph="cap.number.ph">
   </div>
   <button class="big green" id="b-release" data-t="cap.release"></button>
+  <button class="big" id="b-withfish" data-t="xcap.withfish" hidden></button>
   <label class="big ghost" for="file" data-t="cap.retake"></label>
 </div>
 
 <!-- готово -->
 <div class="screen" id="s-done">
   <div class="bubble">🎉</div>
-  <p class="fishname" data-t="cap.done"></p>
+  <p class="fishname" id="done-name" data-t="cap.done"></p>
   <p class="sub" id="done-sub" data-t="cap.done.sub"></p>
   <label class="big" for="file" data-t="cap.again"></label>
 </div>
@@ -265,6 +277,7 @@
   <div class="bubble">🙈</div>
   <div class="err" id="err-text"></div>
   <label class="big" for="file" data-t="cap.retry"></label>
+  <button class="big ghost nofish" data-t="xcap.nofish" hidden></button>
 </div>
 
 <script src="/assets/i18n.js"></script>
@@ -277,6 +290,11 @@
 <script src="/assets/fish-glb.js"></script>
 <script src="/assets/painted-uv.js"></script>
 <script src="/assets/capture.js"></script>
+<!-- ёлка: превью игрушек теми же шейдерами, что на самой ёлке -->
+<script src="/assets/xmas/sheets.js"></script>
+<script src="/assets/xmas/bake.js"></script>
+<script src="/assets/xmas/garland.js"></script>
+<script src="/assets/xmas/ornament3d.js"></script>
 <script src="/assets/tank.js"></script>
 <script>
 (function () {
@@ -318,6 +336,8 @@
     });
     I18N.apply(document);
     document.title = I18N.t(wtKey('cap.title'));
+    // Игрушке размер подбирает сама ёлка — ползунок ей не нужен.
+    document.getElementById('size-row').hidden = WORLD === 'xmas';
     if (WORLD === 'football') {
       document.getElementById('mode-cards').hidden = false;
       document.getElementById('shoot-label').hidden = true;
@@ -331,7 +351,8 @@
     }
   }
 
-  fetch(Tank.api + '/meta')
+  // Мир решает и чем распознавать листы, поэтому манифест ждёт это обещание.
+  var worldReady = fetch(Tank.api + '/meta')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (m) { if (m && m.world) { WORLD = m.world; worldize(); } })
     .catch(function () { /* останутся аквариумные тексты */ });
@@ -401,14 +422,18 @@
       if (e.origin !== location.origin || !e.data) return;
       if (e.data.aqua === 'reset') {
         result = null;
+        setPending(null);
         show('s-start');
         tellHeight();
       }
     });
   }
 
-  var manifest = null;
+  var manifest = null;        // чем распознаём листы в этом мире
+  var otherSheets = null;     // листы, которым здесь не место, — для честной ошибки
   var result = null;
+  var ORN = {};               // ёлка: вид листа → запись её манифеста
+  function isOrnament(kind) { return !!ORN[kind]; }
 
   // ── 3D-предпросмотр: рыбка с раскраской ребёнка виляет хвостом ───────────
   var P3 = { ready: false, renderer: null, scene: null, camera: null, mesh: null, geos: {}, raf: 0 };
@@ -426,9 +451,11 @@
     P3.camera = new THREE.PerspectiveCamera(42, 4 / 3, 0.1, 50);
     P3.camera.position.set(0, 0.4, 3.1);
     P3.camera.lookAt(0, 0, 0);
-    P3.scene.add(new THREE.HemisphereLight(0xbfe4ff, 0x1a3550, 0.95));
+    P3.hemi = new THREE.HemisphereLight(0xbfe4ff, 0x1a3550, 0.95);
+    P3.scene.add(P3.hemi);
     var dir = new THREE.DirectionalLight(0xffffff, 1.1);
     dir.position.set(2, 4, 3);
+    P3.dir = dir;
     P3.scene.add(dir);
     P3.ready = true;
     return true;
@@ -456,8 +483,136 @@
     });
   }
 
+  // Шар — не 3D-рыбка: показываем сразу стеклянную игрушку, запечённую
+  // тем же шейдером, что и на ёлке (assets/xmas/bake.js).
+  var ballCap = null;
+  // Шар качается, как на ёлке (BallLive в bake.js): неподвижный спрайт с шапочкой
+  // + живой шар поверх, рисунок поворачивается туда-сюда, блики стоят.
+  // Не вышло (нет WebGL) — неподвижная картинка, как раньше.
+  var BALLP = { live: null, h: null, sprite: null, raf: 0 };
+  function stopBallSwing() {
+    cancelAnimationFrame(BALLP.raf); BALLP.raf = 0;
+    if (BALLP.live && BALLP.h) BALLP.live.remove(BALLP.h);
+    BALLP.h = null;
+    document.getElementById('p-ball').hidden = true;
+  }
+  function showBall() {
+    var flat = document.getElementById('p-img'), cv = document.getElementById('p-ball');
+    document.getElementById('stage3d').style.display = 'none';
+    flat.classList.add('ball');
+    var draw = function () {
+      var look = ORN[result.kind] || {};            // вид шара — с листа: стекло, хрусталь, матовый, блёстки; ребристый
+      stopBallSwing();
+      try {
+        var sp = bakeBall(result.boost.texCanvas, ballCap, { size: 420, finish: look.finish, ribs: look.ribs });
+        BALLP.live = BALLP.live || BallLive(420);
+        BALLP.h = BALLP.live.add(result.boost.texCanvas, look.finish, look.ribs);
+        BALLP.sprite = sp;
+        cv.width = sp.width; cv.height = sp.height;
+        flat.hidden = true; cv.hidden = false;
+        var x = cv.getContext('2d'), t0 = performance.now();
+        var tick = function (now) {
+          BALLP.raf = requestAnimationFrame(tick);
+          if (!cv.offsetParent) return;
+          var a = Math.sin((now - t0)/1000*.55)*.42;  // как SWING на ёлке
+          BALLP.live.draw([[BALLP.h, a]]);
+          x.clearRect(0, 0, cv.width, cv.height);
+          x.drawImage(sp, 0, 0);
+          x.drawImage(BALLP.live.canvas, ...BALLP.live.src(BALLP.h, sp.box), 0, 0, cv.width, cv.height);
+        };
+        BALLP.raf = requestAnimationFrame(tick);
+      } catch (e) {
+        stopBallSwing(); flat.hidden = false;
+        try { flat.src = bakeBall(result.boost.texCanvas, ballCap, { size: 420, finish: look.finish, ribs: look.ribs }).toDataURL('image/png'); }
+        catch (e2) { flat.src = result.preview; }
+      }
+    };
+    if (ballCap) return draw();
+    var im = new Image();
+    im.onload = function () { ballCap = im; draw(); };
+    im.onerror = draw;
+    im.src = '/assets/xmas/tex/cap.png';
+  }
+
+  // Гирлянда: из рисунка берутся только цвета лампочек (assets/xmas/garland.js) —
+  // их и показываем, горящими на проводе, как они повиснут на ёлке.
+  function showGarland() {
+    var flat = document.getElementById('p-img');
+    document.getElementById('stage3d').style.display = 'none';
+    flat.hidden = false;
+    flat.classList.add('garland');
+    var draw = function () {
+      try { flat.src = Garland.strip(Garland.colors(result.boost.texCanvas, ORN.garland), ballCap).toDataURL('image/png'); }
+      catch (e) { flat.src = result.preview; }
+    };
+    if (ballCap) return draw();
+    var im = new Image();
+    im.onload = function () { ballCap = im; draw(); };
+    im.onerror = draw;
+    im.src = '/assets/xmas/tex/cap.png';
+  }
+
+  // снять с превью то, что там было (рыбка или объёмная игрушка), и освободить текстуры
+  function dropPreview() {
+    if (!P3.mesh) return;
+    P3.scene.remove(P3.mesh);
+    P3.mesh.traverse(function (o) {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+        if (m.userData.shared) return;
+        if (m.map) m.map.dispose();
+        m.dispose();
+      });
+    });
+    P3.mesh = null;
+  }
+
+  // Объёмная игрушка (колокольчик, сосулька…): модель с рисунком ребёнка,
+  // видом листа и золотой шапочкой — как она повиснет на ёлке. Свет и
+  // окружение — как у игрушек на ёлке (ornament3d.js), рыбам — их прежний.
+  function showModel(kind) {
+    var flat = document.getElementById('p-img'), spin = document.getElementById('spin3d');
+    var e = ORN[kind];
+    if (!init3D()) { document.getElementById('stage3d').style.display = 'none'; flat.hidden = false; flat.src = result.preview; return; }
+    document.getElementById('stage3d').style.display = '';
+    flat.hidden = true; spin.style.display = '';
+    var r0 = result;
+    Orn3D.load(e.model).then(function (m) {
+      if (result !== r0) return;                     // пока грузилась, сфотографировали другое
+      dropPreview();
+      var mesh = Orn3D.mesh(m, Orn3D.material(e.finish, Orn3D.drawingTexture(result.boost.texCanvas)), e);
+      mesh.position.y = 0.5;                        // модель: верх в 0, высота 1 — по центру кадра
+      var g = new THREE.Group(); g.add(mesh);
+      g.scale.setScalar(1.8 / Math.max(1, m.w));
+      g.userData.orn = { mesh: mesh, entry: e };
+      P3.scene.environment = Orn3D.environment(P3.renderer);
+      P3.hemi.intensity = 0.3; P3.dir.intensity = 0.95; P3.dir.position.set(-0.45, 0.6, 0.65);
+      P3.mesh = g; P3.scene.add(g);
+      spin.style.display = 'none';
+      startLoop();
+    }, function () {
+      if (result !== r0) return;
+      document.getElementById('stage3d').style.display = 'none'; flat.hidden = false; flat.src = result.preview;
+    });
+  }
+  // ползунок «Ярче цвета»: рисунок на модели — заново из текстуры
+  function refreshModelMap() {
+    var u = P3.mesh && P3.mesh.userData.orn; if (!u) return;
+    var mats = Array.isArray(u.mesh.material) ? u.mesh.material : [u.mesh.material];
+    var old = mats[0].map;
+    var t = Orn3D.drawingTexture(result.boost.texCanvas, old);   // та же текстура — шейдер не пересобирается
+    if (t !== old){ if (mats[0].emissiveMap === old) mats[0].emissiveMap = t; mats[0].map = t; mats[0].needsUpdate = true; if (old) old.dispose(); }
+  }
+
   function show3D(kind) {
     var flat = document.getElementById('p-img');
+    flat.classList.remove('ball', 'garland');
+    stopBallSwing();
+    if (isOrnament(kind)) {
+      if (ORN[kind].shape === 'garland') return showGarland();
+      return ORN[kind].shape === 'model' ? showModel(kind) : showBall();
+    }
+    var r0 = result;
     var spin = document.getElementById('spin3d');
     spin.style.display = '';
     if (!init3D()) {
@@ -466,18 +621,21 @@
       flat.src = result.preview;
       return;
     }
+    // после шара или гирлянды сцена была скрыта
+    document.getElementById('stage3d').style.display = '';
+    flat.hidden = true;
     fishGeo(kind, function (geo) {
+      if (result !== r0) return;      // пока грузилось, сфотографировали другое
       if (!geo) {
         document.getElementById('stage3d').style.display = 'none';
         flat.hidden = false;
         flat.src = result.preview;
         return;
       }
-      if (P3.mesh) {
-        P3.scene.remove(P3.mesh);
-        if (P3.mesh.material.map) P3.mesh.material.map.dispose();
-        P3.mesh.material.dispose();
-      }
+      dropPreview();
+      // после игрушки возвращаем обычный свет
+      P3.scene.environment = null;
+      P3.hemi.intensity = 0.95; P3.dir.intensity = 1.1; P3.dir.position.set(2, 4, 3);
       // Текстура прямо из канваса, а не через dataURL: ползунок «Ярче цвета»
       // перерисовывает канвас, и рыбке хватает needsUpdate — без PNG.
       // У игрока «из фото» канвас свой — его перерисовывает выбор команды.
@@ -521,7 +679,10 @@
       }
       var t = (now - t0) / 1000;
       FishGLB.uTime.value = t;
-      if (P3.mesh) {
+      if (P3.mesh && P3.mesh.userData.orn) {      // игрушка висит и качается, как на ёлке
+        P3.mesh.rotation.y = Math.sin(t * 0.55) * 0.5;
+        P3.mesh.position.y = Math.sin(t * 0.9) * 0.04;
+      } else if (P3.mesh) {
         // Показываем той стороной, которую раскрашивали: рыбу — боком,
         // насекомое — сверху, футболиста — лицом. Плюс лёгкое покачивание.
         var proj = P3.mesh.geometry.userData.projection || 'side';
@@ -545,9 +706,17 @@
     document.getElementById(id).classList.add('on');
   }
 
-  fetch('/assets/coloring/manifest.json')
-    .then(function (r) { return r.json(); })
-    .then(function (m) { manifest = m; })
+  Promise.all([
+    fetch('/assets/coloring/manifest.json').then(function (r) { return r.json(); }),
+    fetch('/assets/xmas/manifest.json').then(function (r) { return r.json(); }).catch(function () { return null; }),
+    worldReady
+  ])
+    .then(function (all) {
+      ((all[1] && all[1].ornaments) || []).forEach(function (o) { ORN[o.name] = o; });
+      var s = XmasSheets.split(all[0], all[1], WORLD === 'xmas');
+      otherSheets = s.other;
+      manifest = s.main;
+    })
     .catch(function () {
       show('s-error');
       document.getElementById('err-text').textContent = I18N.t('cap.err.manifest');
@@ -569,14 +738,23 @@
 
   window.handlePhoto = function (source) {   // отдельно — для автотестов
     show('s-busy');
-    return FishCapture.processPhoto(source, manifest).then(function (r) {
+    return FishCapture.processPhoto(source, manifest).catch(function (err) {
+      // Не узнали. Прежде чем винить фото, проверяем, не лист ли это из
+      // другого мира: его метки в здешний список не входят (sheets.js).
+      if (!otherSheets.fish.length) throw err;
+      return FishCapture.processPhoto(source, otherSheets).then(
+        function () { throw new Error(I18N.t('cap.err.wrongWorld')); },
+        function () { throw err; });
+    }).then(function (r) {
       // Лист другого мира распознаётся честно, но не оживает: бабочке нечего
       // делать в аквариуме. Говорим об этом прямо, а не «метки не найдены».
       var info = null;
       manifest.fish.forEach(function (f) { if (f.name === r.kind) info = f; });
-      if (info && (info.world || 'aquarium') !== WORLD) {
+      // Исключение — ёлка: рыбка с аквариумного листа плавает вокруг неё.
+      if (info && (info.world || 'aquarium') !== WORLD && WORLD !== 'xmas') {
         throw new Error(I18N.t('cap.err.wrongWorld'));
       }
+      if (pending && isOrnament(r.kind)) throw new Error(I18N.t('xcap.err.needfish'));
       result = r;
       document.getElementById('p-name').textContent =
         I18N.t('cap.itis', { name: (r.titles && (r.titles[I18N.lang] || r.titles.ru)) || r.title });
@@ -587,6 +765,7 @@
       document.getElementById('size').value = 100;
       if (WORLD === 'football' && r.boost) armNumberOverlay(r.boost);
       showTeamRow();
+      if (WORLD === 'xmas') labelXmas(r.kind);
       show('s-preview');
       show3D(r.kind);
       return r;
@@ -598,6 +777,59 @@
       throw err;
     });
   };
+
+  // ── ёлка: игрушка или рыбка ──────────────────────────────────────────────
+  function relabel(id, key) {
+    var el = document.getElementById(id);
+    el.setAttribute('data-t', key);
+    el.textContent = I18N.t(key);
+  }
+
+  // Кнопка и экран «готово» зависят от того, что сняли: игрушку понесут,
+  // рыбка поплывёт сама, а рыбка к ждущей игрушке её и понесёт.
+  function labelXmas(kind) {
+    var orn = isOrnament(kind), emb = inFrame ? '.embed' : '';
+    var what = pending ? '.carry' : orn ? '' : '.fish';
+    relabel('b-release', 'xcap.release' + what);
+    relabel('done-name', 'xcap.done' + what);
+    relabel('done-sub', 'xcap.done' + (what === '.fish' ? '.fish' : '') + '.sub' + emb);
+    // гирлянду вешают герои — к ней рыбку не зовём
+    document.getElementById('b-withfish').hidden = !orn || kind === 'garland' || !!pending;
+  }
+
+  // «Пусть её принесёт моя рыбка»: готовая игрушка ждёт на телефоне, пока не
+  // сфотографируют рыбку, потом обе уходят одним запросом.
+  var pending = null;         // { kind, texture }
+  function setPending(p) {
+    pending = p;
+    document.getElementById('step2').hidden = !p;
+    document.querySelectorAll('.nofish').forEach(function (b) { b.hidden = !p; });
+  }
+
+  // Игрушки шлём в jpeg: прозрачности в них нет, а png шара с карандашом
+  // весит мегабайты и может не пройти предел сервера.
+  function ornTexture() {
+    applyBoost();
+    return result.boost.texCanvas.toDataURL('image/jpeg', 0.92);
+  }
+
+  document.getElementById('b-withfish').addEventListener('click', function () {
+    if (!result || !isOrnament(result.kind)) return;
+    setPending({ kind: result.kind, texture: ornTexture() });
+    result = null;
+    stopBallSwing();
+    show('s-start');
+  });
+  document.querySelectorAll('.nofish').forEach(function (b) {
+    b.addEventListener('click', function () {
+      labelXmasAlone();
+      window.releaseFish(true);
+    });
+  });
+  function labelXmasAlone() {
+    relabel('done-name', 'xcap.done');
+    relabel('done-sub', 'xcap.done.sub' + (inFrame ? '.embed' : ''));
+  }
 
   // ── команда (футбол) ─────────────────────────────────────────────────────
   var TEAM_KEY = 'aqua.team';
@@ -698,6 +930,13 @@
     var v = boostEl.value / 100;
     if (result.boost.value === v) return;
     result.boost.set(v);
+    if (isOrnament(result.kind)) {
+      var shape = ORN[result.kind].shape;
+      if (shape === 'garland') showGarland();
+      else if (shape === 'model') refreshModelMap();
+      else showBall();
+      return;
+    }
     if (P3.mesh && P3.mesh.material.map) P3.mesh.material.map.needsUpdate = true;
     var flat = document.getElementById('p-img');
     if (!flat.hidden) flat.src = result.boost.pvCanvas.toDataURL('image/png');
@@ -725,31 +964,41 @@
     });
   });
 
-  window.releaseFish = function () {         // отдельно — для автотестов
-    if (!result) return Promise.reject(new Error(I18N.t(wtKey('cap.err.nofish'))));
+  // alone — повесить ждущую игрушку ёлки без рыбки
+  window.releaseFish = function (alone) {    // отдельно — для автотестов
+    if (!result && !pending) return Promise.reject(new Error(I18N.t(wtKey('cap.err.nofish'))));
     applyBoost();   // страховка: rAF мог не успеть — уходит то, что на ползунке
-    document.getElementById('busy-text').textContent = I18N.t(wtKey('cap.sending'));
+    var solo = pending && (alone === true || !result);
+    document.getElementById('busy-text').textContent = I18N.t(
+      WORLD !== 'xmas' || solo || (!pending && isOrnament(result.kind)) ? wtKey('cap.sending')
+        : pending ? 'xcap.sending.carry' : 'xcap.sending.fish');
     show('s-busy');
     // текстура запекается с текущим положением ползунка — в аквариум
     // уплывает то, что человек видел на превью
-    var body = {
+    var body = solo ? { kind: pending.kind, texture: pending.texture } : {
       kind: result.kind,
       size: sizeValue(),
-      texture: result.boost ? result.boost.bake().texture
+      texture: isOrnament(result.kind) ? ornTexture()
+        : result.boost ? result.boost.bake().texture
         : result.texCanvas ? result.texCanvas.toDataURL('image/png')
         : result.texture
     };
     // Футбол: команда игрока и признак «текстура — фото лица».
     if (WORLD === 'football') body.team = team;
-    if (result.faceMode) body.face = true;
+    if (result && result.faceMode) body.face = true;
+    if (pending && !solo) {
+      body = { kind: pending.kind, texture: pending.texture, carrierFish: { kind: body.kind, texture: body.texture } };
+    }
     return fetch(Tank.api + '/fish', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }).then(function (r) {
+      if (r.status === 409 && WORLD === 'xmas') throw new Error(I18N.t('xcap.err.full'));
       if (!r.ok) throw new Error(I18N.t('cap.err.status', { code: r.status }));
       return r.json();
     }).then(function (r) {
+      if (pending) { setPending(null); result = null; }
       show('s-done');
       tellTank();
       return r;

@@ -17,6 +17,7 @@
     cursor: pointer; font: inherit; font-size: 13px;
     background: #58d6ff; border: 0; border-radius: 8px; padding: 7px 14px;
   }
+  .top a.pdf { border: 1px solid #58d6ff; border-radius: 8px; padding: 6px 14px; white-space: nowrap; }
   .wrap { max-width: 1000px; margin: 0 auto; padding: 24px 16px 60px; }
   .card { margin-bottom: 28px; }
   .bar {
@@ -27,6 +28,7 @@
     display: block; width: 100%; background: #fff;
     box-shadow: 0 12px 40px rgba(0,0,0,.5); border-radius: 4px;
   }
+  .grp { color: #eaf6ff; font-size: 18px; margin: 0 0 10px; }
   .note { color: #8aa; font-size: 13px; margin: 0 0 20px; }
 
   /* Внутри меню аквариума страница живёт как врезка: подложка и ссылка
@@ -34,7 +36,7 @@
   body.embed { background: none; }
   body.embed .top { position: static; background: none; padding: 4px 2px 0; }
   body.embed .top h1 { font-size: 15px; }
-  body.embed .top a { display: none; }
+  body.embed .top a:not(.pdf) { display: none; }
   body.embed .wrap { padding: 14px 2px 6px; }
   body.embed .sheet { box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 
@@ -46,7 +48,7 @@
        лишние 14 px не влезали на страницу, лист сползал на следующую,
        и в стопке появлялись пустые. */
     html, body, body.embed { margin: 0; padding: 0; background: #fff; }
-    .top, .bar, .note { display: none; }
+    .top, .bar, .note, .grp { display: none; }
     .wrap, body.embed .wrap { max-width: none; margin: 0; padding: 0; }
 
     /* Разрыв ставим ПЕРЕД каждым листом, кроме первого. Разрыв «после»
@@ -57,7 +59,7 @@
     /* Размер — от самой страницы, а не в миллиметрах: при полях 0 браузер
        округляет мм по-своему, лист получался на волос выше страницы и
        выталкивал за собой пустую. */
-    .sheet {
+    .sheet, body.embed .sheet {
       width: 100vw; height: 100vh; object-fit: contain;
       box-shadow: none; border-radius: 0; background: #fff;
     }
@@ -73,11 +75,13 @@
 <div class="top">
   <h1 data-t="print.title"></h1>
   <a href="/" data-t="print.home"></a>
-  <button onclick="document.body.classList.remove('one'); print()" data-t="print.all"></button>
+  <a class="pdf" id="pdf" data-t="print.pdf"></a>
+  <button onclick="printAll()" data-t="print.all"></button>
 </div>
 <div class="wrap">
   <p class="note" data-t="print.note"></p>
   <p class="note" data-t="print.note2"></p>
+  <p class="note" id="apple-note" data-t="print.note.apple" hidden></p>
 
   <div id="list"></div>
 </div>
@@ -109,7 +113,25 @@ if (EMBED && window.parent !== window) {
 // Список листов строим из манифеста: он и так единственный источник правды о
 // том, какие виды в игре — дублировать его разметкой значит однажды напечатать
 // лист, который капчур уже не узнаёт.
+// Печать Apple (все браузеры iPhone и iPad, Safari на Mac) не слушается
+// @page и по-своему считает vw/vh: лист съёживался в углу книжной страницы.
+// Там кнопки открывают готовый PDF — в нём размер листа задан жёстко.
+// У Chrome, Edge и Android в строке есть Chrome, у iOS-Chrome — только CriOS.
+var APPLE = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent);
+document.getElementById('apple-note').hidden = !APPLE;
+
+function openPdf(url) {
+  if (!window.open(url, '_blank')) location.href = url;
+}
+
+function printAll() {
+  if (APPLE) return openPdf(document.getElementById('pdf').href);
+  document.body.classList.remove('one');
+  print();
+}
+
 function printOne(name) {
+  if (APPLE) return openPdf('/assets/pdf/one/' + name + '.' + I18N.lang + '.pdf' + pdfVer);
   document.body.classList.add('one');
   document.querySelectorAll('.card').forEach(function (c) {
     c.classList.toggle('target', c.dataset.fish === name);
@@ -132,17 +154,68 @@ function titleOf(f) {
 // свой мир, чтобы в саду не печатали рыб. Без параметра — все листы подряд.
 var WORLD = new URLSearchParams(location.search).get('world');
 
-fetch('/assets/coloring/manifest.json')
+// ?lang= и ?pdf — для генератора tools/make-pdf.js: он печатает страницу, не
+// прокручивая, и ленивые картинки ниже экрана уехали бы в PDF пустыми.
+var PARAMS = new URLSearchParams(location.search);
+if (PARAMS.get('lang')) I18N.set(PARAMS.get('lang'));
+var PDF = PARAMS.has('pdf');
+if (WORLD && WORLD !== 'aquarium') {
+  document.querySelector('[data-t="print.note2"]').setAttribute('data-t', 'print.note2.world');
+  I18N.apply(document);
+}
+
+// Готовый PDF со всеми листами этой страницы. ?v= — отпечаток манифеста:
+// листы перерисовали — файл качается заново, а не из суточного кэша.
+var pdfVer = '';
+function setPdf() {
+  var a = document.getElementById('pdf');
+  var known = ['aquarium', 'garden', 'football', 'space', 'xmas'].indexOf(WORLD) >= 0;
+  a.href = '/assets/pdf/' + (known ? WORLD : 'all') + '.' + I18N.lang + '.pdf' + pdfVer;
+  a.download = I18N.t('print.pdf.file') +
+    (known ? '-' + I18N.t('world.' + WORLD).toLowerCase().replace(/ /g, '-') : '') + '.pdf';
+}
+setPdf();
+addEventListener('aqua:lang', setPdf);
+
+// У ёлки свой манифест: коды её меток совпадают с частью листов сада и
+// космоса, в общий список их складывать нельзя (см. assets/xmas/sheets.js).
+var XMAS = WORLD === 'xmas';
+if (XMAS) {
+  document.querySelector('h1').setAttribute('data-t', 'print.xmas.title');
+  I18N.apply(document);
+}
+function grpOf(f) {
+  return f.shape === 'ball' ? (f.ribs ? 'ribs' : 'balls') : f.shape === 'model' ? 'models' : 'garland';
+}
+
+fetch(XMAS ? '/assets/xmas/manifest.json' : '/assets/coloring/manifest.json')
   .then(function (r) { return r.json(); })
   .then(function (m) {
     var list = document.getElementById('list');
-    var fish = m.fish.filter(function (f) {
+    var h = 0, src = JSON.stringify(m);
+    for (var i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0;
+    pdfVer = '?v=' + (h >>> 0).toString(36);
+    setPdf();
+    var lastGrp = null;
+    var fish = XMAS ? m.ornaments : m.fish.filter(function (f) {
       return !WORLD || (f.world || 'aquarium') === WORLD;
     });
+    // ?one=<вид> — единственный лист, тоже для tools/make-pdf.js
+    var one = PARAMS.get('one');
+    if (one) fish = fish.filter(function (f) { return f.name === one; });
     fish.forEach(function (f) {
       var card = document.createElement('div');
       card.className = 'card';
       card.dataset.fish = f.name;
+      // Заголовок группы — внутри первой карточки, чтобы не ломать разрывы страниц.
+      if (XMAS && grpOf(f) !== lastGrp) {
+        lastGrp = grpOf(f);
+        var h = document.createElement('h2');
+        h.className = 'grp';
+        h.setAttribute('data-t', 'print.grp.' + lastGrp);
+        h.textContent = I18N.t('print.grp.' + lastGrp);
+        card.appendChild(h);
+      }
 
       var bar = document.createElement('div');
       bar.className = 'bar';
@@ -156,7 +229,7 @@ fetch('/assets/coloring/manifest.json')
 
       var img = document.createElement('img');
       img.className = 'sheet';
-      img.loading = 'lazy';
+      img.loading = PDF ? 'eager' : 'lazy';
 
       var retitle = function () {
         b.textContent = img.alt = titleOf(f);
