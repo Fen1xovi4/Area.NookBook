@@ -17,27 +17,6 @@
 
 Исходный архив купленного пака: `@NookBook/models-src.zip` (вне веб-корня и деплоя — специально).
 
-## 3D-модели сада (assets/models/garden/)
-
-| Модель | Автор | Источник | Лицензия |
-|---|---|---|---|
-| butterflymonarch | Poly by Google | [poly.pizza/m/e9NAQQrCbLu](https://poly.pizza/m/e9NAQQrCbLu) | CC-BY 3.0 |
-| butterflymorpho | Poly by Google | [poly.pizza/m/814CINpG3H1](https://poly.pizza/m/814CINpG3H1) | CC-BY 3.0 |
-| butterflyorange | Poly by Google | [poly.pizza/m/eZBvUobx7mb](https://poly.pizza/m/eZBvUobx7mb) | CC-BY 3.0 |
-| ladybug | Poly by Google | [poly.pizza/m/0k_YwE0g_C9](https://poly.pizza/m/0k_YwE0g_C9) | CC-BY 3.0 |
-| bee | Quaternius | [poly.pizza/m/HvfIku26CK](https://poly.pizza/m/HvfIku26CK) | CC0 1.0 |
-| dragonfly | AssetQuest | [poly.pizza/m/de6jep5Fq5](https://poly.pizza/m/de6jep5Fq5) | CC0 1.0 |
-
-Цветы, трава и небо сада — процедурные, рисуются кодом сцены.
-
-## 3D-модели футбола (assets/models/football/)
-
-| Модель | Автор | Источник | Лицензия |
-|---|---|---|---|
-| footballer (Man, анимированный: Run/Idle/Clapping…) | Quaternius | [poly.pizza/m/HMnuH5geEG](https://poly.pizza/m/HMnuH5geEG), Animated Men Pack | CC0 1.0 |
-
-Поле, ворота, мяч и конфетти — процедурные, рисуются кодом сцены.
-
 ## 3D-модели космоса (assets/models/space/)
 
 | Модель | Автор | Источник | Лицензия |

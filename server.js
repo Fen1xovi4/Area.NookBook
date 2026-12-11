@@ -13,7 +13,7 @@
 //
 // Страницы:
 //   /                     — список своих пространств
-//   /t/<id>               — сцена: аквариум, сад или футбольное поле — по
+//   /t/<id>               — сцена: аквариум, космос или ёлка — по
 //                           полю world из meta (нет поля = аквариум)
 //   /t/<id>/admin         — управление
 //   /t/<id>/capture       — съёмка листа с телефона
@@ -21,7 +21,7 @@
 //
 // Общее для всех пространств:
 //   POST   /api/tanks {name, password?, world?} — создать → {id, name, created, world, password};
-//                           world: aquarium (по умолчанию) | garden | football | space | xmas,
+//                           world: aquarium (по умолчанию) | space | xmas,
 //                           выбирается один раз и не меняется
 //   GET    /api/pack                  — покупные модели рыб [{name, title, url}]
 //
@@ -35,8 +35,7 @@
 //   DELETE …                       🔒 — удалить аквариум целиком (в data/trash-tanks)
 //   GET    …/fish                     — список рыбок [{id, kind, created}]
 //   GET    …/fish/<fid>/texture.png   — текстура рыбки
-//   POST   …/fish {kind, texture, team?, face?} — добавить раскрашенную (dataURL
-//                                       png/jpeg); team red|blue и face — футбол
+//   POST   …/fish {kind, texture, size?} — добавить раскрашенную (dataURL png/jpeg)
 //   POST   …/fish {type:'pack',model} — добавить покупную из пака
 //   POST   …/fish {…, carrierFish:{kind,texture}} — ёлка: игрушка и рыбка, которая её несёт
 //   GET    …/carriers                 — ёлка: рыбки-носильщики из аквариумов хозяина [{id, kind}]
@@ -271,7 +270,12 @@ function publicMeta(m) {
 // ── миры ───────────────────────────────────────────────────────────────────
 // Тип пространства выбирается при создании и больше не меняется. Старые
 // meta.json поля world не имеют — они аквариумы, как и всё, что было до миров.
-const WORLDS = ['aquarium', 'garden', 'football', 'space', 'xmas'];
+const WORLDS = ['aquarium', 'space', 'xmas'];
+
+// Сад и футбол из игры убраны (2026-12). Их пространства уезжают в корзину
+// при старте, как при обычном удалении: иначе worldOf() счёл бы их
+// аквариумами и показал бы бабочек и игроков среди рыб.
+const RETIRED_WORLDS = ['garden', 'football'];
 
 // ── ёлка ───────────────────────────────────────────────────────────────────
 // Игрушки на ёлке — те же записи, что рыбки в аквариуме: kind — вид листа из
@@ -621,6 +625,30 @@ function purgeTrash() {
   }
 }
 
+// Пространство целиком — в data/trash-tanks. Время папки ставим «сейчас»:
+// purgeOld судит по mtime, а у переименованной папки он старый — без этого
+// давно не менявшееся пространство стёрлось бы при первой же чистке.
+function moveTankToTrash(t) {
+  if (!fs.existsSync(t.dir)) return;
+  fs.mkdirSync(TANKS_TRASH, { recursive: true });
+  const dest = path.join(TANKS_TRASH, t.id + '-' + Date.now());
+  fs.renameSync(t.dir, dest);
+  try { const now = new Date(); fs.utimesSync(dest, now, now); } catch (e) { /* не критично */ }
+}
+
+function retireWorlds() {
+  for (const id of readDirNames(TANKS)) {
+    if (!TANK_ID_RE.test(id)) continue;
+    const t = tank(id);
+    const w = readMeta(t).world;
+    if (!RETIRED_WORLDS.includes(w)) continue;
+    try {
+      moveTankToTrash(t);
+      console.log(`- ${w} ${id} → в корзину: мир убран из игры`);
+    } catch (e) { console.error(`не перенёс ${id}: ${e.message}`); }
+  }
+}
+
 function readDirNames(dir) {
   try { return fs.readdirSync(dir); } catch (e) { return []; }
 }
@@ -648,12 +676,12 @@ function readDirSafe(dir) {
   catch (e) { return []; }
 }
 
-// Встроенные фоны делятся по мирам именем файла: garden-*/space-* — свои
-// миры, остальное — аквариум (все старые фоны без префикса). Подводный риф
-// в саду и луг в аквариуме одинаково нелепы, поэтому чужие миры не видны
+// Встроенные фоны делятся по мирам именем файла: space-* — космос,
+// остальное — аквариум (все старые фоны без префикса). Подводный риф
+// в космосе и звёзды в аквариуме одинаково нелепы, поэтому чужие миры не видны
 // ни в выборе админки, ни в randomBackground().
 function builtinWorld(name) {
-  const m = /^(garden|football|space)-/.exec(name);
+  const m = /^(space)-/.exec(name);
   return m ? m[1] : 'aquarium';
 }
 
@@ -981,10 +1009,7 @@ function handleTankApi(req, res, t, url) {
   // Удаление аквариума — тоже перенос, а не стирание: внутри детские рисунки.
   if (req.method === 'DELETE' && url === '/') {
     if (!authed(req, t, ev)) return denied(res, t, ev);
-    if (fs.existsSync(t.dir)) {
-      fs.mkdirSync(TANKS_TRASH, { recursive: true });
-      fs.renameSync(t.dir, path.join(TANKS_TRASH, t.id + '-' + Date.now()));
-    }
+    moveTankToTrash(t);
     dropSubscribers(t.id);
     events.delete(t.id);
     pollCache.delete(t.id);
@@ -1080,10 +1105,6 @@ function handleTankApi(req, res, t, url) {
       const png = Buffer.from(data.texture.split(',')[1], 'base64');
       writeData(path.join(t.fish, fid + '.png'), png);
       const rec = { id: fid, kind: String(data.kind), size, created: new Date().toISOString() };
-      // Футбольные поля: команда игрока и признак «текстура — фото лица».
-      // Белый список, а не String(): поле уходит прямо в сцену.
-      if (data.team === 'red' || data.team === 'blue') rec.team = data.team;
-      if (data.face === true) rec.face = true;
       if (own) {
         rec.carrier = fid + 'c';
         writeData(path.join(t.fish, rec.carrier + '.png'), Buffer.from(own.texture.split(',')[1], 'base64'));
@@ -1268,8 +1289,8 @@ function handleApi(req, res, url) {
         hash: hashPass(pass, salt)
       };
       writeData(t.meta, JSON.stringify(meta));
-      // Новый аквариум или сад сразу с картинкой: какая достанется — дело
-      // случая. Футбол рисует стадион сам, фон-фотография ему не нужен.
+      // Новое пространство сразу с картинкой: какая достанется — дело
+      // случая. У ёлки своих фонов нет — она остаётся без картинки.
       const background = randomBackground(world);
       if (background) {
         writeSettings(t, { background });
@@ -1297,8 +1318,6 @@ function handleApi(req, res, url) {
 // достают id из location.pathname, поэтому файл один на все аквариумы.
 const WORLD_PAGES = {
   aquarium: 'demos/realistic-tank.html',
-  garden: 'demos/garden.html',
-  football: 'demos/football.html',
   space: 'demos/space.html',
   xmas: 'demos/xmas.html'
 };
@@ -1411,6 +1430,7 @@ http.createServer((req, res) => {
 
   // Корзину чистим при старте и раз в сутки: сервер домашний, его перезапускают
   // редко, а обещание «через 30 дней» должно выполняться и без перезапуска.
+  retireWorlds();
   purgeTrash();
   setInterval(purgeTrash, 24 * 60 * 60 * 1000).unref();
 

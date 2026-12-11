@@ -11,13 +11,6 @@
   { "name": "bicolorangelfish",       "title": "Двухцветный ангел", "url": "/assets/models/pack/bicolorangelfish/bicolorangelfish.gltf",             "projection": "side", "world": "aquarium" },
   { "name": "bluecheekbutterflyfish", "title": "Рыба-бабочка",      "url": "/assets/models/pack/bluecheekbutterflyfish/bluecheekbutterflyfish.gltf", "projection": "side", "world": "aquarium" },
   { "name": "discus1",                "title": "Дискус",            "url": "/assets/models/pack/discus1/discus1.gltf",                               "projection": "side", "world": "aquarium" },
-  { "name": "butterflymonarch",       "title": "Бабочка-монарх",    "url": "/assets/models/garden/butterflymonarch/butterflymonarch.gltf",           "projection": "top",  "world": "garden", "frame": "identity" },
-  { "name": "butterflymorpho",        "title": "Бабочка-морфо",     "url": "/assets/models/garden/butterflymorpho/butterflymorpho.gltf",             "projection": "top",  "world": "garden", "frame": "identity" },
-  { "name": "butterflyorange",        "title": "Оранжевая бабочка", "url": "/assets/models/garden/butterflyorange/butterflyorange.gltf",             "projection": "top",  "world": "garden", "frame": "identity" },
-  { "name": "ladybug",                "title": "Божья коровка",     "url": "/assets/models/garden/ladybug/ladybug.gltf",                             "projection": "top",  "world": "garden", "frame": "identity" },
-  { "name": "bee",                    "title": "Шмель",             "url": "/assets/models/garden/bee/bee.gltf",                                     "projection": "top",  "world": "garden", "frame": "identity" },
-  { "name": "dragonfly",              "title": "Стрекоза",          "url": "/assets/models/garden/dragonfly/dragonfly.gltf",                         "projection": "top",  "world": "garden", "frame": "identity" },
-  { "name": "footballer",             "title": "Футболист",         "url": "/assets/models/football/footballer/footballer.gltf",                     "projection": "front", "world": "football", "frame": "identity" },
   { "name": "rocket",                 "title": "Ракета",            "url": "/assets/models/space/rocket/rocket.gltf",                                "projection": "side", "world": "space", "frame": "identity" },
   { "name": "spaceship",              "title": "Космический корабль", "url": "/assets/models/space/spaceship/spaceship.gltf",                        "projection": "side", "world": "space", "frame": "identity" },
   { "name": "satellite",              "title": "Спутник",           "url": "/assets/models/space/satellite/satellite.gltf",                          "projection": "top",  "world": "space", "frame": "identity" }

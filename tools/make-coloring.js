@@ -46,7 +46,7 @@ const STROKE_COLOR = '#8a8a8a';
 // eye — [z, y] в долях длины тела; null = посчитать автоматически.
 //
 // Необязательные поля (по умолчанию — аквариумная рыба из пака):
-//   world      — 'aquarium' | 'garden' | 'football': в каком мире живёт вид
+//   world      — 'aquarium' | 'space' | 'xmas': в каком мире живёт вид
 //   projection — 'side' | 'top' | 'front': какой стороной вид лежит на листе;
 //                та же пара осей у tools/silhouettes.html и PaintedUV
 //   model      — URL модели; без него берётся /assets/models/pack/<name>/…
@@ -97,34 +97,36 @@ const SPECIES = [
   { name: 'dolphin',         len: 2.5, eye: null, hidden: true,
     titles: { ru: 'Дельфин',          en: 'Dolphin',         pl: 'Delfin' } },
 
+  // Сад и футбол из игры убраны (2026-12) — строки остаются ради кодов
+  // меток, как у акулы выше.
   // ── сад (мир garden): насекомые, лист — вид сверху ──
-  { name: 'butterflymonarch', len: 1.7, eye: null,
+  { name: 'butterflymonarch', len: 1.7, eye: null, hidden: true,
     world: 'garden', projection: 'top', frame: 'identity',
     model: '/assets/models/garden/butterflymonarch/butterflymonarch.gltf',
     titles: { ru: 'Бабочка-монарх',    en: 'Monarch butterfly', pl: 'Monarcha' } },
-  { name: 'butterflymorpho',  len: 1.6, eye: null,
+  { name: 'butterflymorpho',  len: 1.6, eye: null, hidden: true,
     world: 'garden', projection: 'top', frame: 'identity',
     model: '/assets/models/garden/butterflymorpho/butterflymorpho.gltf',
     titles: { ru: 'Бабочка-морфо',     en: 'Morpho butterfly',  pl: 'Morfo' } },
-  { name: 'butterflyorange',  len: 1.5, eye: null,
+  { name: 'butterflyorange',  len: 1.5, eye: null, hidden: true,
     world: 'garden', projection: 'top', frame: 'identity',
     model: '/assets/models/garden/butterflyorange/butterflyorange.gltf',
     titles: { ru: 'Оранжевая бабочка', en: 'Orange butterfly',  pl: 'Pomarańczowy motyl' } },
-  { name: 'ladybug',          len: 1.1, eye: null,
+  { name: 'ladybug',          len: 1.1, eye: null, hidden: true,
     world: 'garden', projection: 'top', frame: 'identity',
     model: '/assets/models/garden/ladybug/ladybug.gltf',
     titles: { ru: 'Божья коровка',     en: 'Ladybug',           pl: 'Biedronka' } },
-  { name: 'bee',              len: 1.2, eye: null,
+  { name: 'bee',              len: 1.2, eye: null, hidden: true,
     world: 'garden', projection: 'top', frame: 'identity',
     model: '/assets/models/garden/bee/bee.gltf',
     titles: { ru: 'Шмель',             en: 'Bumblebee',         pl: 'Trzmiel' } },
-  { name: 'dragonfly',        len: 1.8, eye: null,
+  { name: 'dragonfly',        len: 1.8, eye: null, hidden: true,
     world: 'garden', projection: 'top', frame: 'identity',
     model: '/assets/models/garden/dragonfly/dragonfly.gltf',
     titles: { ru: 'Стрекоза',          en: 'Dragonfly',         pl: 'Ważka' } },
 
   // ── футбол (мир football): лист — вид спереди, len — рост ──
-  { name: 'footballer',       len: 1.9, eye: null,
+  { name: 'footballer',       len: 1.9, eye: null, hidden: true,
     world: 'football', projection: 'front', frame: 'identity', lengthAxis: 'y',
     model: '/assets/models/football/footballer/footballer.gltf',
     titles: { ru: 'Футболист',         en: 'Footballer',        pl: 'Piłkarz' } },

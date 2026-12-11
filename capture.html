@@ -97,8 +97,8 @@
     display: flex; align-items: center; gap: 12px;
     margin: 14px 2px 0; text-align: left;
   }
-  /* display: flex сильнее браузерного [hidden] — у игрока «из фото»
-     ползунок яркости прячется, ему нечего подкручивать. */
+  /* display: flex сильнее браузерного [hidden]: спрятанный ползунок
+     иначе продолжает торчать. */
   .boostrow[hidden] { display: none; }
   .boostrow label { flex: none; color: var(--muted); font-size: 14px; }
   .boostrow input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
@@ -136,50 +136,10 @@
   .qrrow .qrbox svg { display: block; width: 96px; height: 96px; }
   .qrrow .qrtext { color: var(--muted); font-size: 13px; }
 
-  /* Крупный QR-экран «фото лица с телефона»: код — главный герой. */
-  .qrbig { display: flex; justify-content: center; margin: 6px 0 4px; }
-  .qrbig .qrbox {
-    line-height: 0; background: #fff; border-radius: 14px; padding: 12px;
-  }
-  .qrbig .qrbox svg { display: block; width: 200px; height: 200px; }
-
-  /* Футбол: два способа сделать игрока — раскраска или фото лица. */
-  #mode-cards .big i { display: block; font-style: normal; font-size: 13px; font-weight: 400; opacity: 0.75; }
-
   /* display у классов (.big, .qrrow…) сильнее UA-правила для [hidden] —
      без этого «спрятанные» кнопки продолжают торчать на экране. */
   [hidden] { display: none !important; }
 
-  /* Выбор команды на превью: две крупные кнопки, выбранная — с рамкой. */
-  .teamlabel { color: var(--muted); font-size: 14px; margin: 16px 0 0; }
-  .teamrow { display: flex; gap: 10px; margin-top: 8px; }
-  .teamrow[hidden] { display: none; }
-  .teamrow button {
-    flex: 1; font: inherit; font-size: 16px; font-weight: 600; color: #fff;
-    padding: 12px; border-radius: 14px; cursor: pointer;
-    border: 2px solid transparent; opacity: 0.5;
-    transition: opacity 0.15s, border-color 0.15s;
-  }
-  .teamrow button.red { background: #c9403f; }
-  .teamrow button.blue { background: #2f6fc4; }
-  .teamrow button[aria-pressed="true"] { opacity: 1; border-color: #fff; }
-
-  /* Номер на майке: необязательное поле, пустое — майка без номера. */
-  .numrow { margin-top: 8px; }
-  .numrow input {
-    width: 130px; font: inherit; font-size: 20px; font-weight: 700; color: #fff;
-    text-align: center; padding: 10px; border-radius: 14px;
-    background: #0a2233; border: 1px solid rgba(140, 200, 255, 0.35);
-  }
-  .numrow input::placeholder { color: var(--muted); font-weight: 400; font-size: 15px; }
-
-  /* Овальное кадрирование лица: фото двигают пальцем, приближают ползунком. */
-  .facewrap { position: relative; width: 100%; max-width: 340px; margin: 10px auto 0; }
-  .facewrap canvas {
-    display: block; width: 100%; border-radius: 16px;
-    background: #0a2233; touch-action: none; cursor: grab;
-    border: 1px solid rgba(140, 200, 255, 0.25);
-  }
 </style>
 </head>
 <body>
@@ -192,42 +152,15 @@
 <!-- старт -->
 <div class="screen on" id="s-start">
   <div class="bubble">📷</div>
-  <!-- Футбол предлагает два пути: раскрашенный лист или фото лица.
-       В остальных мирах карточек нет — сразу кнопка съёмки листа. -->
-  <div id="mode-cards" hidden>
-    <label class="big" for="file"><span data-t="cap.mode.color"></span><i data-t="cap.mode.color.sub"></i></label>
-    <label class="big green" for="face-file" id="mode-face"><span data-t="cap.mode.face"></span><i data-t="cap.mode.face.sub"></i></label>
-  </div>
   <p class="step2" id="step2" data-t="xcap.step2" hidden></p>
-  <label class="big" for="file" id="shoot-label" data-t="cap.shoot"></label>
+  <label class="big" for="file" data-t="cap.shoot"></label>
   <button class="big ghost nofish" data-t="xcap.nofish" hidden></button>
   <input type="file" id="file" accept="image/*" capture="environment">
-  <input type="file" id="face-file" accept="image/*" capture="user">
   <p class="hintline" data-t="cap.hint"></p>
   <div class="qrrow" id="qrrow" hidden>
     <span class="qrbox" id="cap-qr"></span>
     <span class="qrtext" data-t="cap.qr"></span>
   </div>
-</div>
-
-<!-- мост на телефон для фото лица: на компьютере селфи не сделать -->
-<div class="screen" id="s-face-qr">
-  <div class="bubble">🤳</div>
-  <div class="qrbig"><span class="qrbox" id="face-qr"></span></div>
-  <p class="sub" data-t="cap.face.qr"></p>
-  <label class="big ghost" for="face-file" data-t="cap.face.qr.file"></label>
-</div>
-
-<!-- кадрирование лица (футбол) -->
-<div class="screen" id="s-face">
-  <p class="sub" data-t="cap.face.hint" style="margin-bottom:0"></p>
-  <div class="facewrap"><canvas id="face-canvas" width="640" height="640"></canvas></div>
-  <div class="boostrow">
-    <label for="face-zoom" data-t="cap.face.zoom"></label>
-    <input type="range" id="face-zoom" min="100" max="320" value="130">
-  </div>
-  <button class="big green" id="b-face-use" data-t="cap.face.use"></button>
-  <label class="big ghost" for="face-file" data-t="cap.face.retake"></label>
 </div>
 
 <!-- обработка -->
@@ -249,15 +182,6 @@
   <div class="boostrow" id="size-row">
     <label for="size" data-t="cap.size"></label>
     <input type="range" id="size" min="50" max="150" value="100">
-  </div>
-  <p class="teamlabel" id="team-label" data-t="cap.team" hidden></p>
-  <div class="teamrow" id="teamrow" hidden>
-    <button type="button" class="red" id="team-red" data-t="cap.team.red"></button>
-    <button type="button" class="blue" id="team-blue" data-t="cap.team.blue"></button>
-  </div>
-  <p class="teamlabel" id="num-label" data-t="cap.number" hidden></p>
-  <div class="numrow" id="numrow" hidden>
-    <input type="number" id="kit-number" inputmode="numeric" min="0" max="99" data-t-ph="cap.number.ph">
   </div>
   <button class="big green" id="b-release" data-t="cap.release"></button>
   <button class="big" id="b-withfish" data-t="xcap.withfish" hidden></button>
@@ -315,10 +239,9 @@
   // зависят от мира из meta. Пока он не приехал — аквариумные тексты.
   var WORLD = 'aquarium';
 
-  // Экран без тача — компьютер: селфи сделать нечем, съёмку лица уводим на
-  // телефон через QR. ?mode=face — телефон пришёл по этому QR.
+  // Экран без тача — компьютер: снимать там нечем, съёмку уводим на
+  // телефон через QR.
   var FINE = !matchMedia('(pointer: coarse)').matches;
-  var MODE_FACE = new URLSearchParams(location.search).get('mode') === 'face';
 
   // «ключ.мир», если такой перевод есть, иначе базовый ключ.
   function wtKey(key) {
@@ -338,17 +261,6 @@
     document.title = I18N.t(wtKey('cap.title'));
     // Игрушке размер подбирает сама ёлка — ползунок ей не нужен.
     document.getElementById('size-row').hidden = WORLD === 'xmas';
-    if (WORLD === 'football') {
-      document.getElementById('mode-cards').hidden = false;
-      document.getElementById('shoot-label').hidden = true;
-      if (MODE_FACE && !FINE) {
-        // Пришли по QR «фото лица»: лист не предлагаем, подсказка — про лицо.
-        document.querySelector('#mode-cards label[for="file"]').hidden = true;
-        var hint = document.querySelector('#s-start .hintline');
-        hint.setAttribute('data-t', 'cap.face.qr.landed');
-        hint.textContent = I18N.t('cap.face.qr.landed');
-      }
-    }
   }
 
   // Мир решает и чем распознавать листы, поэтому манифест ждёт это обещание.
@@ -368,20 +280,6 @@
       document.getElementById('cap-qr').innerHTML = qr.createSvgTag(4, 0);
       document.getElementById('qrrow').hidden = false;
     } catch (e) { /* без QR кнопка выбора файла всё равно работает */ }
-
-    // «Фото лица» на компьютере — тупик вдвойне: селфи в выборе файла нет.
-    // Карточка ведёт не в диалог файла, а на крупный QR: телефон откроет
-    // эту же съёмку сразу в режиме лица.
-    try {
-      var fqr = qrcode(0, 'M');
-      fqr.addData(location.origin + Tank.url + '/capture?mode=face');
-      fqr.make();
-      document.getElementById('face-qr').innerHTML = fqr.createSvgTag(4, 0);
-      document.getElementById('mode-face').addEventListener('click', function (e) {
-        e.preventDefault();
-        show('s-face-qr');
-      });
-    } catch (e) { /* карточка останется обычным выбором файла */ }
   }
 
   var inFrame = EMBED && window.parent !== window;
@@ -763,8 +661,6 @@
       document.getElementById('boost-row').hidden = false;
       // размер каждой новой рыбки — обычный, ползунок в середину
       document.getElementById('size').value = 100;
-      if (WORLD === 'football' && r.boost) armNumberOverlay(r.boost);
-      showTeamRow();
       if (WORLD === 'xmas') labelXmas(r.kind);
       show('s-preview');
       show3D(r.kind);
@@ -830,92 +726,6 @@
     relabel('done-name', 'xcap.done');
     relabel('done-sub', 'xcap.done.sub' + (inFrame ? '.embed' : ''));
   }
-
-  // ── команда (футбол) ─────────────────────────────────────────────────────
-  var TEAM_KEY = 'aqua.team';
-  var team = 'red';
-  try { if (localStorage.getItem(TEAM_KEY) === 'blue') team = 'blue'; } catch (e) { /* приватный режим */ }
-
-  function renderTeam() {
-    document.getElementById('team-red').setAttribute('aria-pressed', String(team === 'red'));
-    document.getElementById('team-blue').setAttribute('aria-pressed', String(team === 'blue'));
-  }
-
-  function showTeamRow() {
-    var on = WORLD === 'football';
-    document.getElementById('teamrow').hidden = !on;
-    document.getElementById('team-label').hidden = !on;
-    document.getElementById('numrow').hidden = !on;
-    document.getElementById('num-label').hidden = !on;
-    if (on) renderTeam();
-    // Команда — общая на серию съёмок, а номер у каждого игрока свой:
-    // к новому превью поле начинается пустым.
-    kitNumber = null;
-    numEl.value = '';
-  }
-
-  ['red', 'blue'].forEach(function (t) {
-    document.getElementById('team-' + t).addEventListener('click', function () {
-      if (team === t) return;
-      team = t;
-      try { localStorage.setItem(TEAM_KEY, team); } catch (e) { /* приватный режим */ }
-      renderTeam();
-      // Игрок «из фото»: форма в цветах команды, перерисовываем на месте.
-      if (result && result.faceMode) refreshFaceTexture();
-    });
-  });
-
-  // ── номер на майке (футбол) ──────────────────────────────────────────────
-  // Номер не отдельное поле записи, а часть текстуры: рисуется на груди
-  // (планарная UV «анфас» покажет его и на спине — зеркально) и уезжает на
-  // сервер уже запечённым, поэтому ни server.js, ни football.html его не знают.
-  var kitNumber = null;   // 0..99 или null — майка без номера
-  var numEl = document.getElementById('kit-number');
-
-  function drawKitNumber(c) {
-    if (kitNumber === null) return;
-    var ctx = c.getContext('2d');
-    // Доли — от высоты кропа листа: центр груди зоны KIT_ZONES.shirt.
-    var size = c.height * 0.15;
-    ctx.save();
-    ctx.font = '700 ' + size.toFixed(0) + 'px Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = size * 0.14;
-    ctx.strokeStyle = 'rgba(15, 20, 30, 0.9)';
-    ctx.strokeText(String(kitNumber), c.width / 2, c.height * 0.35);
-    ctx.fillStyle = '#fff';
-    ctx.fillText(String(kitNumber), c.width / 2, c.height * 0.35);
-    ctx.restore();
-  }
-
-  // Раскрашенный лист: boost.set() каждый раз перерисовывает канвас целиком
-  // из сырых пикселей — номер дорисовываем следом, обернув set. bake() отдаёт
-  // канвас как есть, так что в отправку номер попадает сам.
-  function armNumberOverlay(boost) {
-    var set0 = boost.set;
-    boost.set = function (v) {
-      set0(v);
-      drawKitNumber(boost.texCanvas);
-      drawKitNumber(boost.pvCanvas);
-    };
-  }
-
-  numEl.addEventListener('input', function () {
-    var v = parseInt(this.value, 10);
-    kitNumber = isNaN(v) ? null : Math.max(0, Math.min(99, v));
-    if (kitNumber !== null && this.value !== String(kitNumber)) this.value = kitNumber;
-    if (!result) return;
-    if (result.faceMode) refreshFaceTexture();
-    else if (result.boost) {
-      // перерисовать базу (иначе цифры наслаиваются) и номер поверх
-      result.boost.set(result.boost.value);
-      if (P3.mesh && P3.mesh.material.map) P3.mesh.material.map.needsUpdate = true;
-      var flat = document.getElementById('p-img');
-      if (!flat.hidden) flat.src = result.boost.pvCanvas.toDataURL('image/png');
-    }
-  });
 
   // Живая подстройка: пиксели пересчитываются из сырой копии, 3D-текстура
   // обновляется через needsUpdate. Во время протяжки события схлопывает
@@ -983,9 +793,6 @@
         : result.texCanvas ? result.texCanvas.toDataURL('image/png')
         : result.texture
     };
-    // Футбол: команда игрока и признак «текстура — фото лица».
-    if (WORLD === 'football') body.team = team;
-    if (result && result.faceMode) body.face = true;
     if (pending && !solo) {
       body = { kind: pending.kind, texture: pending.texture, carrierFish: { kind: body.kind, texture: body.texture } };
     }
@@ -1010,210 +817,6 @@
   };
 
   document.getElementById('b-release').addEventListener('click', function () { window.releaseFish(); });
-
-  // ── игрок из фото лица (футбол) ──────────────────────────────────────────
-  // Без распознавания: ребёнок сам двигает и приближает фото под овалом,
-  // как в аватарках. Дальше лицо ложится на стандартную форму команды.
-  var FACE = { bmp: null, x: 0, y: 0, zoom: 1.3, drag: null };
-  var faceCv = document.getElementById('face-canvas');
-  var FACE_W = 640, OVAL = { cx: 320, cy: 320, rx: 200, ry: 258 };
-
-  function faceBaseScale() {
-    return Math.max(FACE_W / FACE.bmp.width, FACE_W / FACE.bmp.height);
-  }
-
-  function drawFace() {
-    if (!FACE.bmp) return;
-    var ctx = faceCv.getContext('2d');
-    var s = faceBaseScale() * FACE.zoom;
-    var w = FACE.bmp.width * s, h = FACE.bmp.height * s;
-    // фото не должно уезжать за края: овал всегда заполнен
-    FACE.x = Math.min((w - FACE_W) / 2, Math.max(-(w - FACE_W) / 2, FACE.x));
-    FACE.y = Math.min((h - FACE_W) / 2, Math.max(-(h - FACE_W) / 2, FACE.y));
-    ctx.clearRect(0, 0, FACE_W, FACE_W);
-    ctx.drawImage(FACE.bmp, (FACE_W - w) / 2 + FACE.x, (FACE_W - h) / 2 + FACE.y, w, h);
-    // затемняем всё вне овала, сам овал обводим
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, FACE_W, FACE_W);
-    ctx.ellipse(OVAL.cx, OVAL.cy, OVAL.rx, OVAL.ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(2, 12, 22, 0.62)';
-    ctx.fill('evenodd');
-    ctx.restore();
-    ctx.beginPath();
-    ctx.ellipse(OVAL.cx, OVAL.cy, OVAL.rx, OVAL.ry, 0, 0, Math.PI * 2);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(88, 214, 255, 0.9)';
-    ctx.stroke();
-  }
-
-  // Овал лица без затемнения — то, что поедет на форму игрока.
-  function faceOvalCanvas() {
-    var c = document.createElement('canvas');
-    c.width = OVAL.rx * 2; c.height = OVAL.ry * 2;
-    var ctx = c.getContext('2d');
-    ctx.beginPath();
-    ctx.ellipse(OVAL.rx, OVAL.ry, OVAL.rx, OVAL.ry, 0, 0, Math.PI * 2);
-    ctx.clip();
-    var s = faceBaseScale() * FACE.zoom;
-    var w = FACE.bmp.width * s, h = FACE.bmp.height * s;
-    ctx.drawImage(FACE.bmp,
-      (FACE_W - w) / 2 + FACE.x - (OVAL.cx - OVAL.rx),
-      (FACE_W - h) / 2 + FACE.y - (OVAL.cy - OVAL.ry), w, h);
-    return c;
-  }
-
-  faceCv.addEventListener('pointerdown', function (e) {
-    faceCv.setPointerCapture(e.pointerId);
-    FACE.drag = { x: e.clientX, y: e.clientY };
-  });
-  faceCv.addEventListener('pointermove', function (e) {
-    if (!FACE.drag || !FACE.bmp) return;
-    // канвас растянут CSS-ом: переводим пиксели экрана в пиксели канваса
-    var k = FACE_W / faceCv.clientWidth;
-    FACE.x += (e.clientX - FACE.drag.x) * k;
-    FACE.y += (e.clientY - FACE.drag.y) * k;
-    FACE.drag = { x: e.clientX, y: e.clientY };
-    drawFace();
-  });
-  faceCv.addEventListener('pointerup', function () { FACE.drag = null; });
-  faceCv.addEventListener('pointercancel', function () { FACE.drag = null; });
-
-  document.getElementById('face-zoom').addEventListener('input', function () {
-    FACE.zoom = this.value / 100;
-    drawFace();
-  });
-
-  document.getElementById('face-file').addEventListener('change', function () {
-    var file = this.files && this.files[0];
-    this.value = '';
-    if (!file) return;
-    loadBitmap(file).then(function (bmp) {
-      FACE.bmp = bmp;
-      FACE.x = 0; FACE.y = 0; FACE.zoom = 1.3;
-      document.getElementById('face-zoom').value = 130;
-      show('s-face');
-      drawFace();
-    }, function () {
-      document.getElementById('err-text').textContent = I18N.t('cap.err.photo');
-      show('s-error');
-    });
-  });
-
-  function footballerInfo() {
-    var info = null;
-    ((manifest && manifest.fish) || []).forEach(function (f) {
-      if ((f.world || 'aquarium') === 'football' && (f.projection || 'side') === 'front') info = f;
-    });
-    return info;
-  }
-
-  // Форма рисуется по рамке кропа листа (bboxModel + sheetTransform), поэтому
-  // ложится на модель той же планарной UV, что и раскрашенный лист.
-  var KIT = { red: '#c9403f', blue: '#2f6fc4' };
-  var KIT_ZONES = {
-    head: [0, 0.165],        // доли высоты текстуры сверху вниз
-    shirt: [0.165, 0.54],
-    shorts: [0.54, 0.70],
-    socks: [0.70, 0.94],
-    shoes: [0.94, 1]
-  };
-
-  function composePlayer(info, teamColor, face) {
-    var TEX_W = 1024;
-    var st = info.sheetTransform;
-    var bz = info.bboxModel.z, by = info.bboxModel.y;
-    var cropMM = {
-      x0: st.ox + st.scale * bz[0], x1: st.ox + st.scale * bz[1],
-      y0: st.oy - st.scale * by[1], y1: st.oy - st.scale * by[0]
-    };
-    var cropW = cropMM.x1 - cropMM.x0, cropH = cropMM.y1 - cropMM.y0;
-    var TH = Math.round(TEX_W * cropH / cropW);
-    var c = document.createElement('canvas');
-    c.width = TEX_W; c.height = TH;
-    var ctx = c.getContext('2d');
-
-    var toTex = function (p) {
-      return [
-        (st.ox + st.scale * p[0] - cropMM.x0) / cropW * TEX_W,
-        (st.oy - st.scale * p[1] - cropMM.y0) / cropH * TH
-      ];
-    };
-
-    ctx.beginPath();
-    info.contourModel.forEach(function (p, i) {
-      var q = toTex(p);
-      if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
-    });
-    ctx.closePath();
-    ctx.save();
-    ctx.clip();
-
-    var band = function (zone, color) {
-      ctx.fillStyle = color;
-      ctx.fillRect(0, zone[0] * TH, TEX_W, (zone[1] - zone[0]) * TH);
-    };
-    band([0, 1], '#f2c99f');                    // кожа — базовый слой
-    band(KIT_ZONES.shirt, teamColor);
-    band(KIT_ZONES.shorts, '#f2f2f2');
-    band(KIT_ZONES.socks, teamColor);
-    band(KIT_ZONES.shoes, '#2b2b2b');
-    // тонкая полоска на груди, чтобы форма не была одноцветным пятном
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillRect(0, (KIT_ZONES.shirt[0] + 0.05) * TH, TEX_W, 0.018 * TH);
-
-    // лицо ребёнка — овалом в зоне головы, по центру
-    var headH = (KIT_ZONES.head[1] - KIT_ZONES.head[0]) * TH;
-    var fr = { ry: headH * 0.46 };
-    fr.rx = fr.ry * (OVAL.rx / OVAL.ry);
-    var fcx = toTex([0, 0])[0];
-    var fcy = KIT_ZONES.head[0] * TH + headH * 0.52;
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(fcx, fcy, fr.rx, fr.ry, 0, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.drawImage(face, fcx - fr.rx, fcy - fr.ry, fr.rx * 2, fr.ry * 2);
-    ctx.restore();
-
-    ctx.restore();
-    return c;
-  }
-
-  function refreshFaceTexture() {
-    if (!result || !result.faceMode || !FACE.bmp) return;
-    var src = composePlayer(result.info, KIT[team], faceOvalCanvas());
-    result.texCanvas.getContext('2d').drawImage(src, 0, 0);
-    drawKitNumber(result.texCanvas);
-    if (P3.mesh && P3.mesh.material.map) P3.mesh.material.map.needsUpdate = true;
-    var flat = document.getElementById('p-img');
-    if (!flat.hidden) flat.src = result.texCanvas.toDataURL('image/png');
-  }
-
-  document.getElementById('b-face-use').addEventListener('click', function () {
-    var info = footballerInfo();
-    if (!info || !FACE.bmp) {
-      document.getElementById('err-text').textContent = I18N.t('cap.err.manifest');
-      show('s-error');
-      return;
-    }
-    var texCanvas = composePlayer(info, KIT[team], faceOvalCanvas());
-    result = {
-      kind: info.name,
-      faceMode: true,
-      info: info,
-      titles: info.titles,
-      title: info.title,
-      texCanvas: texCanvas,
-      preview: texCanvas.toDataURL('image/png')
-    };
-    document.getElementById('p-name').textContent =
-      I18N.t('cap.itis', { name: (info.titles && (info.titles[I18N.lang] || info.titles.ru)) || info.title });
-    document.getElementById('boost-row').hidden = true;   // яркость — про фломастеры
-    document.getElementById('size').value = 100;
-    showTeamRow();
-    show('s-preview');
-    show3D(info.name);
-  });
 })();
 </script>
 </body>

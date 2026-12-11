@@ -150,8 +150,8 @@ function titleOf(f) {
   return (f.titles && (f.titles[I18N.lang] || f.titles.ru)) || f.title;
 }
 
-// ?world=garden|football|aquarium — листы одного мира: меню сцены передаёт
-// свой мир, чтобы в саду не печатали рыб. Без параметра — все листы подряд.
+// ?world=aquarium|space|xmas — листы одного мира: меню сцены передаёт
+// свой мир, чтобы в космосе не печатали рыб. Без параметра — все листы подряд.
 var WORLD = new URLSearchParams(location.search).get('world');
 
 // ?lang= и ?pdf — для генератора tools/make-pdf.js: он печатает страницу, не
@@ -169,7 +169,7 @@ if (WORLD && WORLD !== 'aquarium') {
 var pdfVer = '';
 function setPdf() {
   var a = document.getElementById('pdf');
-  var known = ['aquarium', 'garden', 'football', 'space', 'xmas'].indexOf(WORLD) >= 0;
+  var known = ['aquarium', 'space', 'xmas'].indexOf(WORLD) >= 0;
   a.href = '/assets/pdf/' + (known ? WORLD : 'all') + '.' + I18N.lang + '.pdf' + pdfVer;
   a.download = I18N.t('print.pdf.file') +
     (known ? '-' + I18N.t('world.' + WORLD).toLowerCase().replace(/ /g, '-') : '') + '.pdf';
@@ -177,8 +177,8 @@ function setPdf() {
 setPdf();
 addEventListener('aqua:lang', setPdf);
 
-// У ёлки свой манифест: коды её меток совпадают с частью листов сада и
-// космоса, в общий список их складывать нельзя (см. assets/xmas/sheets.js).
+// У ёлки свой манифест: коды её меток совпадают с частью листов
+// космоса (и бывшего сада), в общий список их складывать нельзя (см. assets/xmas/sheets.js).
 var XMAS = WORLD === 'xmas';
 if (XMAS) {
   document.querySelector('h1').setAttribute('data-t', 'print.xmas.title');

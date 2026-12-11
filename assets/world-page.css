@@ -1,4 +1,4 @@
-/* Меню страниц новых миров (сад, футбол). Скопировано из realistic-tank.html:
+/* Меню страниц новых миров (космос, ёлка). Скопировано из realistic-tank.html:
    у аквариума стили инлайном и трогать живую страницу незачем, а новые миры
    делят одну копию между собой. Правки внешнего вида меню — здесь и там. */
 body { background: #101013; }
@@ -157,38 +157,6 @@ body { background: #101013; }
 }
 .taphint[hidden] { display: none; }
 @keyframes taphint-pulse { 0%, 100% { opacity: 0.5 } 50% { opacity: 1 } }
-
-/* Табло футбольного поля. У сада не используется. */
-.scoreboard {
-  position: fixed; z-index: 5; top: 14px; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 12px; padding: 8px 18px;
-  font: 600 20px/1 ui-monospace, Consolas, monospace; color: var(--ink);
-  background: rgba(4, 16, 28, 0.72); border: 1px solid var(--line); border-radius: 14px;
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  pointer-events: none;
-}
-.scoreboard .chip { width: 14px; height: 14px; border-radius: 50%; }
-.scoreboard .chip.red { background: #ff5a5a; }
-.scoreboard .chip.blue { background: #4a9dff; }
-.scoreboard .goal {
-  position: fixed; z-index: 5; top: 64px; left: 50%; transform: translateX(-50%);
-}
-.goalflash {
-  position: fixed; z-index: 5; top: 18vh; left: 0; right: 0; text-align: center;
-  font: 800 clamp(40px, 9vw, 90px)/1 "Segoe UI", system-ui, sans-serif;
-  letter-spacing: 4px; pointer-events: none;
-  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
-  animation: goalflash-pop 2.6s ease-out forwards;
-}
-.goalflash.red { color: #ff7a7a; }
-.goalflash.blue { color: #7ab5ff; }
-@keyframes goalflash-pop {
-  0% { transform: scale(0.4); opacity: 0 }
-  12% { transform: scale(1.1); opacity: 1 }
-  20% { transform: scale(1) }
-  80% { opacity: 1 }
-  100% { opacity: 0 }
-}
 
 /* Готовые игрушки ёлки (assets/xmas/ready.js). Колонки заданы числом, а не
    auto-fill: 8 игрушек, 12 узоров и 6 гирлянд ложатся ровными рядами. */

@@ -341,7 +341,7 @@
   }
 
   function renderMeta() {
-    var ico = { aquarium: '🐠', garden: '🦋', football: '⚽', space: '🚀', xmas: '🎄' }[meta.world] || '🐠';
+    var ico = { aquarium: '🐠', space: '🚀', xmas: '🎄' }[meta.world] || '🐠';
     document.getElementById('tank-name').textContent = ico + ' ' + meta.name;
     document.title = meta.name + ' — ' + I18N.t('adm.title');
   }
@@ -367,13 +367,9 @@
     .then(function (m) {
       if (!m) return;
       meta = m;
-      // Футбол рисует стадион сам — фонов-фотографий у него нет, показываем
-      // только игроков (тот же режим, что ?only=fish). У аквариума, сада и
-      // космоса фон — картинка, им выбор фонов нужен.
-      if ((m.world || 'aquarium') === 'football') document.body.classList.add('only-fish');
       // Подпись секции — под мир: меняем сам data-t, чтобы смена языка
       // продолжала переводить её правильно.
-      if (m.world === 'garden' || m.world === 'space') {
+      if (m.world === 'space') {
         var bgLabel = document.querySelector('[data-t="adm.bg"]');
         if (bgLabel) {
           bgLabel.setAttribute('data-t', 'adm.bg.' + m.world);
@@ -599,7 +595,7 @@
     if (!slots.length) return;
     FishThumbs.withPack(function (idx) {
       slots.forEach(function (slot) {
-        // Аквариумные готовые — из пака; насекомые сада в паке не живут,
+        // Аквариумные готовые — из пака; корабли космоса в паке не живут,
         // их модель знает манифест раскрасок.
         var model = idx[slot.dataset.thumb] || manifestModels[slot.dataset.thumb];
         if (!model) return;

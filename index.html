@@ -308,12 +308,10 @@
   var WORLD_KEY = 'aqua.world';
   var WORLDS = [
     { key: 'aquarium', ico: '🐠', step0: '🌊', empty: '🫧' },
-    { key: 'garden',   ico: '🦋', step0: '🌱', empty: '🌼' },
-    { key: 'football', ico: '⚽', step0: '⚽', empty: '🥅' },
     { key: 'space',    ico: '🚀', step0: '🚀', empty: '🪐' },
     { key: 'xmas',     ico: '🎄', step0: '🎄', empty: '🎄' }
   ];
-  var COUNTERS = { aquarium: 'fish', garden: 'insects', football: 'players', space: 'ships', xmas: 'toys' };
+  var COUNTERS = { aquarium: 'fish', space: 'ships', xmas: 'toys' };
   var world = 'aquarium';
   try {
     var savedWorld = localStorage.getItem(WORLD_KEY);
@@ -473,7 +471,7 @@
     return el;
   }
 
-  // Счётчик обитателей: в аквариуме рыбки, в саду насекомые, на поле игроки.
+  // Счётчик обитателей: в аквариуме рыбки, в космосе корабли, на ёлке игрушки.
   function countWord(meta) {
     var n = meta.fishCount;
     return n ? I18N.plural(n, COUNTERS[meta.world] || 'fish') : I18N.t('home.card.empty');
