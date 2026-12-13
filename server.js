@@ -38,6 +38,8 @@
 //   GET    …/fish/<fid>/face.jpg      — космос: фото пилота в иллюминаторе
 //   POST   …/fish/<fid>/face {image}  — поставить фото (dataURL jpeg, пароль)
 //   DELETE …/fish/<fid>/face          — убрать фото (пароль)
+//   POST   …/fish/<fid>/face-ticket 🔒 — билет на 15 минут: с ним (?k=…) фото
+//                                       ставит телефон без пароля (QR)
 //   POST   …/fish {kind, texture, size?} — добавить раскрашенную (dataURL png/jpeg)
 //   POST   …/fish {type:'pack',model} — добавить покупную из пака
 //   POST   …/fish {…, carrierFish:{kind,texture}} — ёлка: игрушка и рыбка, которая её несёт
@@ -399,6 +401,28 @@ const PIN_PER_HOUR = 30;      // новых пинов с одного адре�
 const pins = new Map();       // пин → { id, expires }
 const newPins = new Map();    // адрес → времена выдач
 const pinMiss = new Map();    // адрес → { fails, blockUntil } — душит перебор
+
+// Космос: билет на фото пилота. Управление моделями открыто паролем на большом
+// экране, а камера — в телефоне. Экран (с паролем) берёт билет и показывает
+// его QR-кодом; телефон по билету может поставить фото одной этой модели, не
+// зная пароля. Живёт недолго и только в памяти.
+const FACE_TTL = 15 * 60 * 1000;
+const FACE_TICKETS_MAX = 2000;
+const faceTickets = new Map();   // билет → { tank, fid, expires }
+
+function newFaceTicket(tankId, fid) {
+  const now = Date.now();
+  for (const [k, v] of faceTickets) if (v.expires <= now) faceTickets.delete(k);
+  if (faceTickets.size >= FACE_TICKETS_MAX) faceTickets.delete(faceTickets.keys().next().value);
+  const ticket = crypto.randomBytes(12).toString('hex');
+  faceTickets.set(ticket, { tank: tankId, fid, expires: now + FACE_TTL });
+  return ticket;
+}
+
+function faceTicketOk(ticket, tankId, fid) {
+  const v = typeof ticket === 'string' ? faceTickets.get(ticket) : null;
+  return !!v && v.expires > Date.now() && v.tank === tankId && v.fid === fid;
+}
 
 function sweepPins() {
   const now = Date.now();
@@ -1061,8 +1085,22 @@ function handleTankApi(req, res, t, url) {
     if (!fs.existsSync(file)) return send(res, 404, '{"error":"not found"}');
     return send(res, 200, fs.readFileSync(file), 'image/jpeg');
   }
-  if (faceMatch && !faceMatch[2] && (req.method === 'POST' || req.method === 'DELETE')) {
+  const ticketMatch = url.match(/^\/fish\/([a-z0-9-]+)\/face-ticket$/);
+  if (ticketMatch && req.method === 'POST') {
     if (!authed(req, t, ev)) return denied(res, t, ev);
+    if (!fs.existsSync(path.join(t.fish, ticketMatch[1] + '.json'))) return send(res, 404, '{"error":"not found"}');
+    return send(res, 200, JSON.stringify({ ticket: newFaceTicket(t.id, ticketMatch[1]), ttl: FACE_TTL / 1000 }));
+  }
+  if (faceMatch && !faceMatch[2] && (req.method === 'POST' || req.method === 'DELETE')) {
+    // Телефон приходит с билетом в адресе (?k=…), без пароля. Пароль
+    // проверяем, только если билета нет: промах по паролю копит паузу.
+    const ticket = new URLSearchParams(req.url.split('?')[1] || '').get('k');
+    if (ticket) {
+      // Просроченный билет — не промах по паролю: счётчик перебора не трогаем.
+      if (req.method !== 'POST' || !faceTicketOk(ticket, t.id, faceMatch[1])) {
+        return send(res, 401, '{"error":"билет на фото устарел"}');
+      }
+    } else if (!authed(req, t, ev)) return denied(res, t, ev);
     const recFile = path.join(t.fish, faceMatch[1] + '.json');
     const faceFile = path.join(t.fish, faceMatch[1] + '.face.jpg');
     const save = (image) => {
@@ -1367,10 +1405,11 @@ const WORLD_PAGES = {
 
 function pageFor(url) {
   if (url === '/') return 'index.html';
-  const m = url.match(/^\/t\/([^/]+)(?:\/(admin|capture))?\/?$/);
+  const m = url.match(/^\/t\/([^/]+)(?:\/(admin|capture|pilot))?\/?$/);
   if (!m || !TANK_ID_RE.test(m[1])) return null;
   if (m[2] === 'admin') return 'admin.html';
   if (m[2] === 'capture') return 'capture.html';
+  if (m[2] === 'pilot') return 'pilot.html';   // космос: фото пилота с телефона по QR
   // Страница сцены зависит от мира: он записан в meta при создании.
   return WORLD_PAGES[worldOf(readMeta(tank(m[1])))];
 }

@@ -44,6 +44,7 @@
   var HAS_PACK = { space: true, xmas: true };   // готовые: виды манифеста со своей текстурой
   var HAS_BG = { space: true };    // фоны-картинки, как в аквариуме
   var PACK_ICO = { space: '🚀', xmas: '🎄' };   // значок пункта и заглушка миниатюры
+  var FISH_ICO = { space: '🧑‍🚀' };              // космос: там не только удаляют, но и сажают пилота
 
   function menuHtml() {
     return [
@@ -656,6 +657,7 @@
       showView('menu-print', true);
       frameUp(document.getElementById('printframe'), '/print.html?embed=1&world=' + opts.world);
     };
+    if (FISH_ICO[opts.world]) document.querySelector('#m-fish .ico').textContent = FISH_ICO[opts.world];
     document.getElementById('m-fish').onclick = function () {
       showView('menu-fish', true);
       frameUp(document.getElementById('fishframe'), Tank.url + '/admin?embed=1&only=fish');

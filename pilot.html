@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Пилот</title>
+<link rel="stylesheet" href="/assets/ui.css">
+<style>
+  /* Космос: телефон пришёл по QR-коду с экрана управления моделями, чтобы
+     сфотографировать пилота. Пароля тут нет — пускает билет из адреса (?k=). */
+  body {
+    margin: 0; min-height: 100vh;
+    background: radial-gradient(ellipse at 50% 30%, #213b65, #0d1b32 80%);
+    color: var(--ink); font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
+  }
+  /* Центрируем обёрткой, а не body: иначе выравнивание сетки достаётся и
+     окну редактора фото (position: fixed), и оно съезжает. */
+  .page { min-height: 100vh; display: grid; place-items: center; }
+  main { width: min(100% - 32px, 360px); text-align: center; padding: 24px 0; }
+  .ico { font-size: 64px; line-height: 1; }
+  h1 { margin: 14px 0 8px; font-size: 26px; }
+  p { margin: 0 0 22px; color: var(--muted); }
+  button {
+    font: inherit; color: var(--ink); cursor: pointer; padding: 12px 16px;
+    border-radius: 14px; border: 1px solid rgba(140, 200, 255, 0.3);
+    background: rgba(140, 200, 255, 0.1);
+  }
+  #shoot {
+    width: 100%; padding: 16px; font-size: 18px; font-weight: 600;
+    background: #ffc96a; border-color: #ffc96a; color: #2b1c00;
+  }
+  #shoot[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="page"><main>
+  <div class="ico" id="ico">🧑‍🚀</div>
+  <h1 id="title"></h1>
+  <p id="sub"></p>
+  <button id="shoot" type="button"></button>
+</main></div>
+
+<script src="/assets/i18n.js"></script>
+<script src="/assets/modal.js"></script>
+<script src="/assets/tank.js"></script>
+<script src="/assets/space/pilot-photo.js"></script>
+<script>
+(function () {
+  'use strict';
+  var params = new URLSearchParams(location.search);
+  if (params.get('lang')) I18N.set(params.get('lang'));
+  var fid = params.get('f'), ticket = params.get('k');
+  var state = (Tank.id && fid && ticket) ? 'start' : 'expired';
+  var shoot = document.getElementById('shoot');
+
+  function render() {
+    document.title = I18N.t('pilot.title');
+    document.getElementById('ico').textContent = state === 'done' ? '🚀' : state === 'expired' ? '⌛' : '🧑‍🚀';
+    document.getElementById('title').textContent =
+      I18N.t(state === 'done' ? 'pilot.done.title' : state === 'expired' ? 'pilot.expired.title' : 'pilot.title');
+    document.getElementById('sub').textContent =
+      I18N.t(state === 'done' ? 'pilot.done.sub' : state === 'expired' ? 'pilot.expired.sub' : 'pilot.sub');
+    shoot.hidden = state === 'expired';
+    shoot.textContent = I18N.t(state === 'done' ? 'pilot.again' : 'pilot.shoot');
+  }
+
+  function save(image) {
+    return fetch(Tank.api + '/fish/' + encodeURIComponent(fid) + '/face?k=' + encodeURIComponent(ticket), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: image })
+    }).then(function (r) {
+      // Билет вышел или модель уже убрали: редактор закрываем и говорим об этом.
+      if (r.status === 401 || r.status === 429 || r.status === 404) { state = 'expired'; render(); return true; }
+      if (!r.ok) return false;
+      state = 'done';
+      render();
+      return true;
+    });
+  }
+
+  shoot.onclick = function () { PilotPhoto.pick(save); };
+  addEventListener('aqua:lang', render);
+  render();
+})();
+</script>
+</body>
+</html>

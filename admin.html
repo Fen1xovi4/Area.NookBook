@@ -73,160 +73,18 @@
   }
   .pilotrow .pilot-set { flex: 1 1 120px; }
   .pilotrow .pilot-off { flex: 1 1 100%; font-size: 12.5px; padding: 6px 10px; }
-  #pilot {
+  #pilotqr {
     position: fixed; inset: 0; z-index: 50; overflow: auto;
-    background: rgba(4, 12, 26, 0.96); padding: 18px 16px 24px;
+    background: rgba(4, 12, 26, 0.97); padding: 18px 16px 24px;
     display: flex; flex-direction: column; align-items: center; gap: 12px;
   }
-  #pilot[hidden] { display: none; }
-  #pilot h2 { margin: 0; font-size: 20px; }
-  #pilot p { margin: 0; color: var(--muted); font-size: 13.5px; text-align: center; max-width: 340px; }
-  #pilot canvas {
-    width: min(100%, 320px); aspect-ratio: 1; border-radius: 18px;
-    background: #0a2233; touch-action: none; cursor: grab;
-  }
-  #pilot .zoomrow { display: flex; align-items: center; gap: 10px; width: min(100%, 320px); color: var(--muted); font-size: 13px; }
-  #pilot .zoomrow input { flex: 1; }
-  #pilot .btns { display: flex; flex-direction: column; gap: 8px; width: min(100%, 320px); }
-  #pilot .go { background: #ffc96a; color: #2b1c00; border-color: #ffc96a; font-weight: 600; }
-  #pilot .err { color: var(--danger); min-height: 1em; }
-
-  .empty {
-    text-align: center; color: var(--muted);
-    padding: 80px 20px;
-  }
-  .empty .big { font-size: 52px; margin-bottom: 12px; }
-
-  .clearrow { display: flex; justify-content: center; margin-top: 28px; }
-  .clearrow[hidden] { display: none; }
-
-  .settings {
-    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 14px 18px;
-    margin-bottom: 24px;
-  }
-  /* Блок с сеткой: подпись отдельной строкой сверху, как над набором рыбок. */
-  .settings.block { display: block; }
-  .settings[hidden] { display: none; }   /* у других миров нет настроек ёлки */
-  .settings.block .label { display: block; margin: 0 0 12px; }
-  .settings .label { color: var(--muted); font-size: 13px; margin-right: 4px; }
-  .settings button[aria-pressed="true"] {
-    background: var(--accent); border-color: var(--accent);
-    color: #04101c; font-weight: 600;
-  }
-
-  /* Фоны выложены теми же карточками, что и рыбки из набора: картинка,
-     подпись, рамка. Сетка считает колонки от ширины полосы, поэтому строка
-     заполняется целиком и в узком окне, и в широком. */
-  .bgs {
-    display: grid; gap: 10px;
-    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  }
-  .bgitem, .bgadd {
-    position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px;
-    padding: 6px 6px 8px; max-width: 200px;
-    font: inherit; text-align: center; cursor: pointer; color: var(--ink);
-    background: rgba(10, 34, 51, .6); border: 1px solid var(--line); border-radius: 12px;
-    transition: border-color .15s, background .15s, transform .12s;
-  }
-  .bgitem:hover, .bgadd:hover { border-color: var(--accent); transform: translateY(-2px); }
-  .bgitem img {
-    width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block;
-    border-radius: 8px; background: #0a2233;
-  }
-  .bgitem .t { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
-  /* Выбранный фон: в аквариуме он один, и видно это должно быть с одного взгляда. */
-  .bgitem[data-on="1"] { border-color: var(--accent); background: rgba(88, 214, 255, .16); }
-  .bgitem[data-on="1"] .t { color: var(--accent); }
-
-  .bgdel {
-    position: absolute; top: -6px; right: -6px;
-    width: 22px; height: 22px; border-radius: 50%;
-    border: 1px solid var(--line); background: #16202b; color: var(--muted);
-    font-size: 13px; line-height: 1; cursor: pointer; padding: 0;
-    display: none; place-content: center;
-  }
-  .bgitem:hover .bgdel { display: grid; }
-  .bgdel:hover { background: #4a1d24; color: #ff9aa6; border-color: #7a2b36; }
-
-  .bgadd { border-style: dashed; color: var(--muted); justify-content: center; }
-  .bgadd .plus { font-size: 22px; line-height: 1; }
-  .bgadd[data-busy="1"] { border-style: solid; color: var(--accent); }
-
-  /* Внутри меню аквариума страница живёт как врезка: своя подложка, свои
-     ссылки на аквариум и съёмку там лишние — их даёт само меню. */
-  body.embed { background: none; min-height: 0; }
-  /* Шапку во врезке прячем целиком: имя аквариума и счётчик рыбок стоят
-     в самой карточке меню, а ссылки дублируют её пункты. */
-  body.embed .top { display: none; }
-  /* Половинки для меню: фон и рыбки — разные пункты, и путать их незачем. */
-  body.only-bg .grid, body.only-bg .empty, body.only-bg .clearrow,
-  body.only-fish .settings { display: none; }
-  body.xmas .settings { display: none; }   /* у ёлки фон свой — выбирать нечего */
-  /* Ёлка: настройки (меню → «Настройки», ?only=settings) — кто приносит
-     игрушки, свои аквариумы галочками, хоровод (01.12.2026) */
-  body.xmas:not(.only-fish) .settings.carriers:not([hidden]) { display: block; }
-  body.only-settings .grid, body.only-settings .empty, body.only-settings .clearrow { display: none !important; }
-  .carriers .label + .label, .carriers .sub { margin-top: 18px; }
-  .carriers .modes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-  .carriers .modes label.citem { align-items: flex-start; }
-  .carriers .modes .ctext { display: flex; flex-direction: column; gap: 2px; flex: 1; }
-  .carriers .modes .ctext i { font-style: normal; color: var(--muted); font-size: 13px; }
-  .carriers label.citem:has(input:checked) { border-color: var(--accent); }
-  .carriers .mine[hidden], .carriers .warn[hidden] { display: none; }
-  .carriers label.citem.dim .cname { opacity: .6; }
-  .carriers .warn { color: #ffcf6b; font-size: 13px; line-height: 1.45; margin: 10px 0 0; }
-  .carriers .mine { margin: 0 0 6px 28px; }
-  .carriers .note { color: var(--muted); font-size: 13px; margin: 0 0 12px; line-height: 1.45; }
-  .carriers .clist { display: flex; flex-direction: column; gap: 8px; }
-  .carriers label.citem {
-    display: flex; align-items: center; gap: 10px; cursor: pointer;
-    padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px;
-    background: rgba(10, 34, 51, .6);
-  }
-  .carriers label.citem input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .carriers .cname { flex: 1; }
-  .carriers .cnum { color: var(--muted); font-size: 13px; }
-  .carriers .cstate { color: var(--muted); font-size: 13px; margin-top: 8px; min-height: 1em; }
-  body.embed .wrap { padding: 4px 4px 8px; }
-  body.embed .gate { position: absolute; }
-  body.embed .gaterow a { display: none; }
-
-  /* Замок на всю страницу. Не модалка: из окна выходят по «Отмена», а
-     отсюда выходят к аквариуму — управление без пароля не откроется. */
-  .gate {
-    position: fixed; inset: 0; z-index: 50;
-    display: grid; place-items: center; padding: 20px;
-    background: rgba(3, 12, 22, .88);
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  }
-  .gate[hidden] { display: none; }
-  .gatebox {
-    width: min(420px, 100%); text-align: center;
-    background: #0b2033; border: 1px solid var(--line);
-    border-radius: 20px; padding: 26px; box-shadow: 0 30px 80px rgba(0,10,20,.6);
-  }
-  .gatebox h2 { margin: 0 0 8px; font-size: 19px; }
-  .gatebox p { margin: 0; font-size: 13.5px; color: var(--muted); }
-  .gatebox input {
-    width: 100%; margin: 18px 0 0; font: inherit; font-size: 17px; text-align: center;
-    letter-spacing: 3px; font-family: ui-monospace, Consolas, monospace;
-    color: var(--ink); background: rgba(4,16,28,.6);
-    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
-  }
-  .gatebox input:focus { outline: none; border-color: var(--accent); }
-  .gaterow { display: flex; gap: 10px; margin-top: 14px; }
-  .gaterow button, .gaterow a {
-    flex: 1; cursor: pointer; font: inherit; font-size: 14px; text-decoration: none;
-    padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
-    color: var(--ink); background: rgba(88,214,255,.1);
-  }
-  .gaterow .go { background: var(--accent); border-color: var(--accent); color: #04101c; font-weight: 600; }
-  .gate .bad { margin-top: 12px; color: #ff9aa6; font-size: 13px; }
-
+  #pilotqr[hidden] { display: none; }
+  #pilotqr h2 { margin: 0; font-size: 20px; text-align: center; }
+  #pilotqr p { margin: 0; color: var(--muted); font-size: 13.5px; text-align: center; max-width: 340px; }
+  #pilotqr .code { background: #fff; padding: 12px; border-radius: 14px; min-width: 120px; min-height: 120px; line-height: 0; }
+  #pilotqr .code svg { width: min(60vw, 230px); height: auto; display: block; }
+  #pilotqr .btns { display: flex; flex-direction: column; gap: 8px; width: min(100%, 320px); }
+  #pilotqr .err { color: var(--danger); min-height: 1em; }
 </style>
 </head>
 <body>
@@ -287,23 +145,17 @@
 
   <div class="grid" id="grid"></div>
 
-  <!-- космос: подгонка фото пилота под иллюминатор -->
-  <div id="pilot" hidden>
-    <h2 data-t="adm.pilot.title"></h2>
-    <p data-t="adm.pilot.hint"></p>
-    <canvas id="pilot-canvas" width="480" height="480"></canvas>
-    <div class="zoomrow">
-      <label for="pilot-zoom" data-t="adm.pilot.zoom"></label>
-      <input type="range" id="pilot-zoom" min="100" max="320" value="130">
-    </div>
-    <p class="err" id="pilot-err"></p>
+  <!-- космос: QR-код, по которому телефон снимает пилота -->
+  <div id="pilotqr" hidden>
+    <h2 data-t="adm.pilot.qr.title"></h2>
+    <p data-t="adm.pilot.qr.hint"></p>
+    <div class="code" id="pilotqr-code"></div>
+    <p class="err" id="pilotqr-err"></p>
     <div class="btns">
-      <button class="go" id="pilot-use" type="button" data-t="adm.pilot.use"></button>
-      <button id="pilot-retake" type="button" data-t="adm.pilot.retake"></button>
-      <button id="pilot-cancel" type="button" data-t="adm.pilot.cancel"></button>
+      <button id="pilotqr-file" type="button" data-t="adm.pilot.qr.file"></button>
+      <button id="pilotqr-close" type="button" data-t="adm.pilot.cancel"></button>
     </div>
   </div>
-  <input type="file" id="pilot-file" accept="image/*" capture="user" hidden>
 
   <div class="empty" id="empty" hidden>
     <div class="big">🫧</div>
@@ -332,6 +184,8 @@
 <script src="/assets/xmas/ornament3d.js"></script>
 <script src="/assets/modal.js"></script>
 <script src="/assets/tank.js"></script>
+<script src="/vendor/qr.js"></script>
+<script src="/assets/space/pilot-photo.js"></script>
 <script>
 (function () {
   'use strict';
@@ -814,16 +668,14 @@
   }
 
   // ── космос: пилот в иллюминаторе ─────────────────────────────────────────
-  // Фото лица снимают или выбирают прямо здесь (на телефоне откроется
-  // фронтальная камера), подгоняют под круг и отправляют квадратом 256 px:
-  // на модели оно ложится на стекло иллюминатора. Окно под пилота есть только
-  // у новых моделей — у старых glTF-кораблей с рисунком кнопки нет.
-  var PILOT = { item: null, bmp: null, x: 0, y: 0, drag: null };
-  var PILOT_W = 480, PILOT_R = 200, PILOT_OUT = 256;
-  var pilotBox = document.getElementById('pilot');
-  var pilotCv = document.getElementById('pilot-canvas');
-  var pilotFile = document.getElementById('pilot-file');
-  var pilotZoom = document.getElementById('pilot-zoom');
+  // Фото лица ложится на стекло иллюминатора модели. Редактор — общий
+  // assets/space/pilot-photo.js. На телефоне кнопка сразу открывает камеру;
+  // на большом экране камеры обычно нет, поэтому показываем QR-код: телефон
+  // по нему открывает /t/<id>/pilot и ставит фото по одноразовому билету,
+  // без пароля. Окно под пилота есть только у новых моделей — у старых
+  // glTF-кораблей с рисунком кнопки нет.
+  var pilotQr = document.getElementById('pilotqr');
+  var pilotQrFor = null;      // { id, face } — чьё фото ждём с телефона
 
   function canPilot(item) {
     if (meta.world !== 'space') return false;
@@ -832,113 +684,57 @@
     return !!model && model.url.indexOf('space:') === 0;
   }
 
-  function pilotScale() {
-    return Math.max(PILOT_W / PILOT.bmp.width, PILOT_W / PILOT.bmp.height) * pilotZoom.value / 100;
-  }
-
-  // Рисует фото со сдвигом и масштабом в квадрат стороной size, где круг
-  // иллюминатора занимает долю k стороны.
-  function pilotDraw(ctx, size, k) {
-    var s = pilotScale(), w = PILOT.bmp.width * s, h = PILOT.bmp.height * s;
-    PILOT.x = Math.min((w - 2 * PILOT_R) / 2, Math.max(-(w - 2 * PILOT_R) / 2, PILOT.x));
-    PILOT.y = Math.min((h - 2 * PILOT_R) / 2, Math.max(-(h - 2 * PILOT_R) / 2, PILOT.y));
-    var f = size * k / (2 * PILOT_R);
-    ctx.drawImage(PILOT.bmp, size / 2 + (PILOT.x - w / 2) * f, size / 2 + (PILOT.y - h / 2) * f, w * f, h * f);
-  }
-
-  function pilotPaint() {
-    if (!PILOT.bmp) return;
-    var ctx = pilotCv.getContext('2d');
-    ctx.clearRect(0, 0, PILOT_W, PILOT_W);
-    pilotDraw(ctx, PILOT_W, 2 * PILOT_R / PILOT_W);
-    // затемняем всё, что не попадёт в иллюминатор
-    ctx.fillStyle = 'rgba(4, 14, 30, 0.72)';
-    ctx.beginPath();
-    ctx.rect(0, 0, PILOT_W, PILOT_W);
-    ctx.arc(PILOT_W / 2, PILOT_W / 2, PILOT_R, 0, Math.PI * 2, true);
-    ctx.fill();
-    ctx.strokeStyle = '#ffc96a';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(PILOT_W / 2, PILOT_W / 2, PILOT_R, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  function pilotClose() {
-    pilotBox.hidden = true;
-    if (PILOT.bmp && PILOT.bmp.close) PILOT.bmp.close();
-    PILOT.bmp = PILOT.item = null;
-  }
-
-  function pilotOpen(file) {
-    var ready = function (bmp) {
-      if (PILOT.bmp && PILOT.bmp.close) PILOT.bmp.close();
-      PILOT.bmp = bmp;
-      PILOT.x = PILOT.y = 0;
-      pilotZoom.value = 130;
-      document.getElementById('pilot-err').textContent = '';
-      pilotBox.hidden = false;
-      pilotPaint();
+  function pilotSave(item) {
+    return function (image) {
+      return Tank.send(Tank.api + '/fish/' + item.id + '/face', { body: JSON.stringify({ image: image }) })
+        .then(function (r) {
+          if (!guard(r)) return true;      // замок уже показан, редактор не нужен
+          if (r.ok) refresh();
+          return r.ok;
+        });
     };
-    var bad = function () {
-      Modal.alert({ title: I18N.t('adm.pilot.fail'), text: I18N.t('adm.pilot.badphoto') });
-    };
-    // createImageBitmap сам учитывает поворот из EXIF; старым браузерам — <img>.
-    if (window.createImageBitmap) return createImageBitmap(file).then(ready, bad);
-    var img = new Image();
-    img.onload = function () { ready(img); };
-    img.onerror = bad;
-    img.src = URL.createObjectURL(file);
+  }
+
+  function pilotQrClose() {
+    pilotQr.hidden = true;
+    pilotQrFor = null;
   }
 
   function pilotPick(item) {
-    PILOT.item = item;
-    pilotFile.value = '';
-    pilotFile.click();
-  }
-
-  pilotFile.onchange = function () {
-    if (pilotFile.files && pilotFile.files[0] && PILOT.item) pilotOpen(pilotFile.files[0]);
-  };
-  pilotZoom.oninput = pilotPaint;
-  pilotCv.addEventListener('pointerdown', function (e) {
-    pilotCv.setPointerCapture(e.pointerId);
-    PILOT.drag = { x: e.clientX, y: e.clientY };
-  });
-  pilotCv.addEventListener('pointermove', function (e) {
-    if (!PILOT.drag || !PILOT.bmp) return;
-    var k = PILOT_W / pilotCv.clientWidth;
-    PILOT.x += (e.clientX - PILOT.drag.x) * k;
-    PILOT.y += (e.clientY - PILOT.drag.y) * k;
-    PILOT.drag = { x: e.clientX, y: e.clientY };
-    pilotPaint();
-  });
-  pilotCv.addEventListener('pointerup', function () { PILOT.drag = null; });
-  pilotCv.addEventListener('pointercancel', function () { PILOT.drag = null; });
-  document.getElementById('pilot-cancel').onclick = pilotClose;
-  document.getElementById('pilot-retake').onclick = function () { pilotFile.value = ''; pilotFile.click(); };
-  document.getElementById('pilot-use').onclick = function () {
-    if (!PILOT.bmp || !PILOT.item) return;
-    var btn = this, out = document.createElement('canvas');
-    out.width = out.height = PILOT_OUT;
-    pilotDraw(out.getContext('2d'), PILOT_OUT, 1);
-    btn.disabled = true;
-    var failed = function () {
-      document.getElementById('pilot-err').textContent = I18N.t('adm.pilot.fail');
+    // Телефон и планшет: камера под рукой.
+    if (window.matchMedia && matchMedia('(pointer: coarse)').matches) return PilotPhoto.pick(pilotSave(item));
+    var host = document.getElementById('pilotqr-code');
+    host.textContent = '';
+    document.getElementById('pilotqr-err').textContent = '';
+    pilotQrFor = { id: item.id, face: item.face || 0 };
+    pilotQr.hidden = false;
+    document.getElementById('pilotqr-file').onclick = function () {
+      pilotQrClose();
+      PilotPhoto.pick(pilotSave(item));
     };
-    Tank.send(Tank.api + '/fish/' + PILOT.item.id + '/face', {
-      body: JSON.stringify({ image: out.toDataURL('image/jpeg', 0.86) })
-    }).then(function (r) {
-      if (!guard(r)) return pilotClose();
-      if (!r.ok) return failed();
-      pilotClose();
-      refresh();
-    }, failed).then(function () { btn.disabled = false; });
-  };
+    Tank.send(Tank.api + '/fish/' + item.id + '/face-ticket', { method: 'POST' })
+      .then(function (r) {
+        if (!guard(r)) { pilotQrClose(); return null; }
+        return r.ok ? r.json() : Promise.reject();
+      })
+      .then(function (d) {
+        if (!d || !pilotQrFor || pilotQrFor.id !== item.id) return;
+        var qr = qrcode(0, 'M');
+        qr.addData(location.origin + Tank.url + '/pilot?f=' + item.id + '&k=' + d.ticket + '&lang=' + I18N.lang);
+        qr.make();
+        host.innerHTML = qr.createSvgTag(5, 0);
+      })
+      .catch(function () {
+        document.getElementById('pilotqr-err').textContent = I18N.t('adm.pilot.qr.fail');
+      });
+  }
+  document.getElementById('pilotqr-close').onclick = pilotQrClose;
 
   // Кнопки пилота в карточке: зовётся при создании и на каждом обновлении
   // списка — фото могли поставить или снять с другого устройства.
   function pilotRow(card, item) {
+    // Телефон прислал фото — код на экране больше не нужен.
+    if (pilotQrFor && pilotQrFor.id === item.id && (item.face || 0) !== pilotQrFor.face) pilotQrClose();
     var row = card.querySelector('.pilotrow');
     if (!canPilot(item)) { if (row) row.remove(); return; }
     if (!row) {
