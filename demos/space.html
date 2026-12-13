@@ -359,6 +359,7 @@
       hooks: {
         init, spawnPainted, removePainted,
         facePainted: function (ship, tex) { ship.face(tex); },
+        namePainted: function (ship, name) { ship.name(name); },
         onSettings: function (s) { applyBackground(s.backgroundUrl || null); }
       }
     });

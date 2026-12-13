@@ -46,6 +46,7 @@
 //   GET    …/carriers                 — ёлка: рыбки-носильщики из аквариумов хозяина [{id, kind}]
 //   GET    …/carriers/<токен>/texture.png
 //   GET    …/carriers/config       🔒 — какие аквариумы отмечены
+//   PATCH  …/fish/<fid> {name}     🔒 — имя модели (до 24 знаков, пустое — убрать)
 //   DELETE …/fish/<fid>            🔒 — удалить одну рыбку
 //   DELETE …/fish                  🔒 — очистить аквариум
 //   GET    …/settings                 — настройки сцены + метки событий
@@ -1201,6 +1202,24 @@ function handleTankApi(req, res, t, url) {
   }
 
   const delMatch = url.match(/^\/fish\/([a-z0-9-]+)$/);
+  // Имя модели («чей корабль»): видно в управлении и табличкой на экране.
+  if (req.method === 'PATCH' && delMatch) {
+    if (!authed(req, t, ev)) return denied(res, t, ev);
+    const recFile = path.join(t.fish, delMatch[1] + '.json');
+    return readBody(req, res, (data) => {
+      let rec;
+      try { rec = JSON.parse(fs.readFileSync(recFile, 'utf8')); }
+      catch (e) { return send(res, 404, '{"error":"not found"}'); }
+      const name = String(data.name || '').replace(/\s+/g, ' ').trim().slice(0, 24).trim();
+      if (name) rec.name = name; else delete rec.name;
+      // Удалить и создать, а не переписать: кэш списка сверяется по mtime
+      // папки, а он меняется только на создание и удаление файлов.
+      removeData(recFile);
+      writeData(recFile, JSON.stringify(rec));
+      notify(t);
+      send(res, 200, JSON.stringify({ ok: true, name: rec.name || null }));
+    });
+  }
   if (req.method === 'DELETE' && delMatch) {
     if (!authed(req, t, ev)) return denied(res, t, ev);
     const n = trashFish(t, delMatch[1]);

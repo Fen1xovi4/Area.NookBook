@@ -71,6 +71,7 @@
     width: 44px; height: 44px; border-radius: 50%; object-fit: cover;
     border: 2px solid #ffc96a; background: #0a2233; flex: none;
   }
+  .pilotrow .pilotface[hidden] { display: none; }
   .pilotrow .pilot-set { flex: 1 1 120px; }
   .pilotrow .pilot-off { flex: 1 1 100%; font-size: 12.5px; padding: 6px 10px; }
   #pilotqr {
@@ -753,9 +754,10 @@
   function fishName(item) {
     var kind = item.type === 'pack' ? stockName(item.model) : item.kind;
     var t = titles[kind];
-    if (t) return t[I18N.lang] || t.ru;
     // Вида нет в раскрасках — остаётся то, с чем рыбку записали.
-    return item.title || kind;
+    var base = t ? (t[I18N.lang] || t.ru) : (item.title || kind);
+    // Космос: своё имя модели («чей корабль») идёт первым.
+    return item.name ? item.name + ' · ' + base : base;
   }
 
   function fishCard(item) {
@@ -872,6 +874,27 @@
   function pilotRow(card, item) {
     // Телефон прислал фото — код на экране больше не нужен.
     if (pilotQrFor && pilotQrFor.id === item.id && (item.face || 0) !== pilotQrFor.face) pilotQrClose();
+    // Имя корабля — у любой модели космоса, даже без окна под пилота.
+    var nameBtn = card.querySelector('.shipname');
+    if (meta.world === 'space' && !nameBtn) {
+      nameBtn = document.createElement('button');
+      nameBtn.className = 'shipname';
+      nameBtn.type = 'button';
+      card.querySelector('.body').insertBefore(nameBtn, card.querySelector('.pilotrow') || card.querySelector('button.danger'));
+      nameBtn.onclick = function () {
+        var it = card._item;
+        Modal.prompt({
+          title: I18N.t('adm.name.title'), text: I18N.t('adm.name.text'),
+          value: it.name || '', placeholder: I18N.t('adm.name.ph'), maxLength: 24,
+          confirmLabel: I18N.t('menu.rename.ok')
+        }).then(function (name) {
+          if (name === null || name.trim() === (it.name || '')) return;
+          Tank.send(Tank.api + '/fish/' + it.id, { method: 'PATCH', body: JSON.stringify({ name: name.trim() }) })
+            .then(function (r) { guard(r); refresh(); }, refresh);
+        });
+      };
+    }
+    if (nameBtn) nameBtn.textContent = I18N.t(item.name ? 'adm.name.change' : 'adm.name.add');
     var row = card.querySelector('.pilotrow');
     if (!canPilot(item)) { if (row) row.remove(); return; }
     if (!row) {
