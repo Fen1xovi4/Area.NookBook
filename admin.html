@@ -85,6 +85,143 @@
   #pilotqr .code svg { width: min(60vw, 230px); height: auto; display: block; }
   #pilotqr .btns { display: flex; flex-direction: column; gap: 8px; width: min(100%, 320px); }
   #pilotqr .err { color: var(--danger); min-height: 1em; }
+
+  .empty {
+    text-align: center; color: var(--muted);
+    padding: 80px 20px;
+  }
+  .empty .big { font-size: 52px; margin-bottom: 12px; }
+
+  .clearrow { display: flex; justify-content: center; margin-top: 28px; }
+  .clearrow[hidden] { display: none; }
+
+  .settings {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 18px;
+    margin-bottom: 24px;
+  }
+  /* Блок с сеткой: подпись отдельной строкой сверху, как над набором рыбок. */
+  .settings.block { display: block; }
+  .settings[hidden] { display: none; }   /* у других миров нет настроек ёлки */
+  .settings.block .label { display: block; margin: 0 0 12px; }
+  .settings .label { color: var(--muted); font-size: 13px; margin-right: 4px; }
+  .settings button[aria-pressed="true"] {
+    background: var(--accent); border-color: var(--accent);
+    color: #04101c; font-weight: 600;
+  }
+
+  /* Фоны выложены теми же карточками, что и рыбки из набора: картинка,
+     подпись, рамка. Сетка считает колонки от ширины полосы, поэтому строка
+     заполняется целиком и в узком окне, и в широком. */
+  .bgs {
+    display: grid; gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  }
+  .bgitem, .bgadd {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 6px 6px 8px; max-width: 200px;
+    font: inherit; text-align: center; cursor: pointer; color: var(--ink);
+    background: rgba(10, 34, 51, .6); border: 1px solid var(--line); border-radius: 12px;
+    transition: border-color .15s, background .15s, transform .12s;
+  }
+  .bgitem:hover, .bgadd:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .bgitem img {
+    width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block;
+    border-radius: 8px; background: #0a2233;
+  }
+  .bgitem .t { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
+  /* Выбранный фон: в аквариуме он один, и видно это должно быть с одного взгляда. */
+  .bgitem[data-on="1"] { border-color: var(--accent); background: rgba(88, 214, 255, .16); }
+  .bgitem[data-on="1"] .t { color: var(--accent); }
+
+  .bgdel {
+    position: absolute; top: -6px; right: -6px;
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1px solid var(--line); background: #16202b; color: var(--muted);
+    font-size: 13px; line-height: 1; cursor: pointer; padding: 0;
+    display: none; place-content: center;
+  }
+  .bgitem:hover .bgdel { display: grid; }
+  .bgdel:hover { background: #4a1d24; color: #ff9aa6; border-color: #7a2b36; }
+
+  .bgadd { border-style: dashed; color: var(--muted); justify-content: center; }
+  .bgadd .plus { font-size: 22px; line-height: 1; }
+  .bgadd[data-busy="1"] { border-style: solid; color: var(--accent); }
+
+  /* Внутри меню аквариума страница живёт как врезка: своя подложка, свои
+     ссылки на аквариум и съёмку там лишние — их даёт само меню. */
+  body.embed { background: none; min-height: 0; }
+  /* Шапку во врезке прячем целиком: имя аквариума и счётчик рыбок стоят
+     в самой карточке меню, а ссылки дублируют её пункты. */
+  body.embed .top { display: none; }
+  /* Половинки для меню: фон и рыбки — разные пункты, и путать их незачем. */
+  body.only-bg .grid, body.only-bg .empty, body.only-bg .clearrow,
+  body.only-fish .settings { display: none; }
+  body.xmas .settings { display: none; }   /* у ёлки фон свой — выбирать нечего */
+  /* Ёлка: настройки (меню → «Настройки», ?only=settings) — кто приносит
+     игрушки, свои аквариумы галочками, хоровод (01.12.2026) */
+  body.xmas:not(.only-fish) .settings.carriers:not([hidden]) { display: block; }
+  body.only-settings .grid, body.only-settings .empty, body.only-settings .clearrow { display: none !important; }
+  .carriers .label + .label, .carriers .sub { margin-top: 18px; }
+  .carriers .modes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+  .carriers .modes label.citem { align-items: flex-start; }
+  .carriers .modes .ctext { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+  .carriers .modes .ctext i { font-style: normal; color: var(--muted); font-size: 13px; }
+  .carriers label.citem:has(input:checked) { border-color: var(--accent); }
+  .carriers .mine[hidden], .carriers .warn[hidden] { display: none; }
+  .carriers label.citem.dim .cname { opacity: .6; }
+  .carriers .warn { color: #ffcf6b; font-size: 13px; line-height: 1.45; margin: 10px 0 0; }
+  .carriers .mine { margin: 0 0 6px 28px; }
+  .carriers .note { color: var(--muted); font-size: 13px; margin: 0 0 12px; line-height: 1.45; }
+  .carriers .clist { display: flex; flex-direction: column; gap: 8px; }
+  .carriers label.citem {
+    display: flex; align-items: center; gap: 10px; cursor: pointer;
+    padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px;
+    background: rgba(10, 34, 51, .6);
+  }
+  .carriers label.citem input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .carriers .cname { flex: 1; }
+  .carriers .cnum { color: var(--muted); font-size: 13px; }
+  .carriers .cstate { color: var(--muted); font-size: 13px; margin-top: 8px; min-height: 1em; }
+  body.embed .wrap { padding: 4px 4px 8px; }
+  body.embed .gate { position: absolute; }
+  body.embed .gaterow a { display: none; }
+
+  /* Замок на всю страницу. Не модалка: из окна выходят по «Отмена», а
+     отсюда выходят к аквариуму — управление без пароля не откроется. */
+  .gate {
+    position: fixed; inset: 0; z-index: 50;
+    display: grid; place-items: center; padding: 20px;
+    background: rgba(3, 12, 22, .88);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .gate[hidden] { display: none; }
+  .gatebox {
+    width: min(420px, 100%); text-align: center;
+    background: #0b2033; border: 1px solid var(--line);
+    border-radius: 20px; padding: 26px; box-shadow: 0 30px 80px rgba(0,10,20,.6);
+  }
+  .gatebox h2 { margin: 0 0 8px; font-size: 19px; }
+  .gatebox p { margin: 0; font-size: 13.5px; color: var(--muted); }
+  .gatebox input {
+    width: 100%; margin: 18px 0 0; font: inherit; font-size: 17px; text-align: center;
+    letter-spacing: 3px; font-family: ui-monospace, Consolas, monospace;
+    color: var(--ink); background: rgba(4,16,28,.6);
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  }
+  .gatebox input:focus { outline: none; border-color: var(--accent); }
+  .gaterow { display: flex; gap: 10px; margin-top: 14px; }
+  .gaterow button, .gaterow a {
+    flex: 1; cursor: pointer; font: inherit; font-size: 14px; text-decoration: none;
+    padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
+    color: var(--ink); background: rgba(88,214,255,.1);
+  }
+  .gaterow .go { background: var(--accent); border-color: var(--accent); color: #04101c; font-weight: 600; }
+  .gate .bad { margin-top: 12px; color: #ff9aa6; font-size: 13px; }
+
 </style>
 </head>
 <body>
