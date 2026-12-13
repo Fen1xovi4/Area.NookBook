@@ -207,7 +207,8 @@
   function update(ships, camera, t, dt) {
     if (!ships.length) return;
     const aspect = camera.aspect;
-    const density = Math.min(1, aspect + 0.27, Math.sqrt(7.5 * aspect / ships.length));
+    // Модели чуть меньше своего полного размера, а в людном космосе ещё мельче.
+    const density = 0.85 * Math.min(1, aspect + 0.27, Math.sqrt(6 * aspect / ships.length));
     const release = Math.exp(-0.3 * dt), step = 1 - Math.exp(-5 * dt);
     for (const ship of ships) {
       ship.shift *= release;
