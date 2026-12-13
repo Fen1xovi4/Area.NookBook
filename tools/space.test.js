@@ -78,6 +78,28 @@ for (const info of collection) {
   });
 }
 
+test('Пилот в иллюминаторе: фото ложится на стекло и снимается', () => {
+  for (const info of collection) {
+    const model = SpaceModels.create(info.name);
+    const count = () => { let n = 0; model.root.traverse(o => { if (o.isMesh) n++; }); return n; };
+    const before = count();
+    model.face(new THREE.Texture());
+    assert.ok(count() > before, info.name + ': нет иллюминатора');
+    model.root.updateMatrixWorld(true);
+    const caps = model.root.children[0].children.slice(-(count() - before));
+    for (const cap of caps) {
+      // грани смотрят наружу: нормаль в полюсе направлена от центра модели
+      const p = new THREE.Vector3().fromBufferAttribute(cap.geometry.attributes.position, 0);
+      const n = new THREE.Vector3().fromBufferAttribute(cap.geometry.attributes.normal, 0);
+      cap.geometry.computeBoundingSphere();
+      assert.ok(n.dot(p) > 0, info.name + ': фото повёрнуто внутрь');
+    }
+    model.face(null);
+    assert.equal(count(), before);
+    model.dispose();
+  }
+});
+
 test('Полёт в широком и узком окне', () => {
   const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 200);
   camera.position.set(0, 4.8, 15.5);

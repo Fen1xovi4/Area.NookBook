@@ -358,6 +358,7 @@
       counter: 'ships',
       hooks: {
         init, spawnPainted, removePainted,
+        facePainted: function (ship, tex) { ship.face(tex); },
         onSettings: function (s) { applyBackground(s.backgroundUrl || null); }
       }
     });

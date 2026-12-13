@@ -35,6 +35,9 @@
 //   DELETE …                       🔒 — удалить аквариум целиком (в data/trash-tanks)
 //   GET    …/fish                     — список рыбок [{id, kind, created}]
 //   GET    …/fish/<fid>/texture.png   — текстура рыбки
+//   GET    …/fish/<fid>/face.jpg      — космос: фото пилота в иллюминаторе
+//   POST   …/fish/<fid>/face {image}  — поставить фото (dataURL jpeg, пароль)
+//   DELETE …/fish/<fid>/face          — убрать фото (пароль)
 //   POST   …/fish {kind, texture, size?} — добавить раскрашенную (dataURL png/jpeg)
 //   POST   …/fish {type:'pack',model} — добавить покупную из пака
 //   POST   …/fish {…, carrierFish:{kind,texture}} — ёлка: игрушка и рыбка, которая её несёт
@@ -81,6 +84,7 @@ const LIMITS = {
   backgrounds: Number(process.env.AQUA_MAX_BG) || 8,         // своих фонов
   fishBytes: 3 * 1024 * 1024,                                // картинка рыбки
   bgBytes: 6 * 1024 * 1024,                                  // картинка фона
+  faceBytes: 300 * 1024,                                     // фото пилота (космос)
   dataMB: Number(process.env.AQUA_MAX_DATA_MB) || 2048       // вся папка data
 };
 
@@ -656,7 +660,7 @@ function readDirNames(dir) {
 function trashFish(t, fid) {
   let n = 0;
   fs.mkdirSync(t.trash, { recursive: true });
-  for (const ext of ['.json', '.png']) {
+  for (const ext of ['.json', '.png', '.face.jpg']) {
     const src = path.join(t.fish, fid + ext);
     if (fs.existsSync(src)) {
       fs.renameSync(src, path.join(t.trash, fid + ext));
@@ -1046,6 +1050,45 @@ function handleTankApi(req, res, t, url) {
     const file = path.join(t.fish, texMatch[1] + '.png');
     if (!fs.existsSync(file)) return send(res, 404, '{"error":"not found"}');
     return send(res, 200, fs.readFileSync(file), 'image/png');
+  }
+
+  // Космос: фото пилота в иллюминаторе корабля. Лежит рядом с записью как
+  // <id>.face.jpg, в записи — face: метка времени (она же версия картинки
+  // для экрана). Менять и убирать фото можно только с паролем, как удалять.
+  const faceMatch = url.match(/^\/fish\/([a-z0-9-]+)\/face(\.jpg)?$/);
+  if (faceMatch && req.method === 'GET' && faceMatch[2]) {
+    const file = path.join(t.fish, faceMatch[1] + '.face.jpg');
+    if (!fs.existsSync(file)) return send(res, 404, '{"error":"not found"}');
+    return send(res, 200, fs.readFileSync(file), 'image/jpeg');
+  }
+  if (faceMatch && !faceMatch[2] && (req.method === 'POST' || req.method === 'DELETE')) {
+    if (!authed(req, t, ev)) return denied(res, t, ev);
+    const recFile = path.join(t.fish, faceMatch[1] + '.json');
+    const faceFile = path.join(t.fish, faceMatch[1] + '.face.jpg');
+    const save = (image) => {
+      let rec;
+      try { rec = JSON.parse(fs.readFileSync(recFile, 'utf8')); }
+      catch (e) { return send(res, 404, '{"error":"not found"}'); }
+      // Старый файл сначала убираем, а не переписываем: кэш списка сверяется
+      // по mtime папки, а он меняется только на создание и удаление.
+      if (fs.existsSync(faceFile)) removeData(faceFile);
+      if (image) { writeData(faceFile, image); rec.face = Date.now(); }
+      else delete rec.face;
+      writeData(recFile, JSON.stringify(rec));
+      console.log(`${image ? '+' : '-'} фото пилота у ${rec.id} в ${t.id}`);
+      notify(t);
+      send(res, 200, JSON.stringify({ ok: true, face: rec.face || null }));
+    };
+    if (req.method === 'DELETE') return save(null);
+    if (worldOf(readMeta(t)) !== 'space') return send(res, 400, '{"error":"фото пилота есть только в космосе"}');
+    if (diskFull()) return send(res, 507, '{"error":"на сервере кончилось место"}');
+    return readBody(req, res, (data) => {
+      if (!/^data:image\/jpeg;base64,/.test(data.image || '')) {
+        return send(res, 400, '{"error":"нужно image (dataURL jpeg)"}');
+      }
+      if (tooHeavy(data.image, LIMITS.faceBytes)) return send(res, 413, '{"error":"фото слишком тяжёлое"}');
+      save(Buffer.from(data.image.split(',')[1], 'base64'));
+    });
   }
 
   // В аквариуме живут рыбки двух пород, и обе заводятся здесь.

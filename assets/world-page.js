@@ -12,6 +12,7 @@
        init(),                          // построить сцену (после проверки meta)
        spawnPainted(item, info, tex, done),  // done(handle|null); info — вид из манифеста
        removePainted(handle),
+       facePainted(handle, tex|null),   // опционально: фото пилота (космос)
        onSettings(s)                    // опционально: пришли настройки с сервера
        // ёлка: сцена сама сводит список (тогда spawn/remove не нужны)
        applyList(list),
@@ -350,11 +351,14 @@
         if (alive[id]) return;
         if (seen[id]) hooks.removePainted(seen[id]);
         delete seen[id];
+        delete faceWant[id];
+        delete faceShown[id];
         wantShot(2);
       });
 
       list.forEach(function (item) {
-        if (seen.hasOwnProperty(item.id)) return;
+        faceWant[item.id] = item.face || 0;
+        if (seen.hasOwnProperty(item.id)) return applyFace(item.id);
 
         // Готовые: текстуры-рисунка нет, модель летит со своей заводской.
         if (item.type === 'pack') {
@@ -363,7 +367,7 @@
           seen[item.id] = null;
           hooks.spawnPainted(item, pinfo, null, function (handle) {
             if (!handle) { delete seen[item.id]; return; }
-            if (seen.hasOwnProperty(item.id)) { seen[item.id] = handle; wantShot(4); }
+            if (seen.hasOwnProperty(item.id)) { seen[item.id] = handle; wantShot(4); applyFace(item.id); }
             else hooks.removePainted(handle);             // удалили, пока строился
           });
           return;
@@ -380,11 +384,26 @@
           if (!seen.hasOwnProperty(item.id)) return;      // удалили, пока грузилась
           hooks.spawnPainted(item, info, tex, function (handle) {
             if (!handle) { delete seen[item.id]; return; }
-            if (seen.hasOwnProperty(item.id)) { seen[item.id] = handle; wantShot(4); }
+            if (seen.hasOwnProperty(item.id)) { seen[item.id] = handle; wantShot(4); applyFace(item.id); }
             else hooks.removePainted(handle);             // удалили, пока строился
           });
         });
       });
+  }
+
+  // Космос: фото пилота в иллюминаторе (hooks.facePainted). Версия фото — поле
+  // face записи; сменилась — подгружаем новое, пропала — снимаем.
+  var faceWant = {}, faceShown = {};
+  function applyFace(id) {
+    var handle = seen[id], want = faceWant[id] || 0;
+    if (!hooks.facePainted || !handle || (faceShown[id] || 0) === want) return;
+    faceShown[id] = want;
+    if (!want) { hooks.facePainted(handle, null); wantShot(2); return; }
+    new THREE.TextureLoader().load(Tank.api + '/fish/' + id + '/face.jpg?v=' + want, function (tex) {
+      if (seen[id] !== handle || faceWant[id] !== want) { tex.dispose(); return; }
+      hooks.facePainted(handle, tex);
+      wantShot(2);
+    }, undefined, function () { delete faceShown[id]; });
   }
 
   // ── «готовый обитатель»: виды манифеста со своей заводской текстурой ──────

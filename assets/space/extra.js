@@ -84,5 +84,9 @@
     return (p, t) => { p.rotor.rotation.z = .36 * t; };
   }
 
-  SpaceModels.register({ saucer, station });
+  SpaceModels.register({ saucer, station }, {
+    // Купол тарелки: лицо смотрит вперёд-вверх, как из кабины.
+    saucer: [{ c: [0, .23, 0], r: [.5, .455, .5], p: [0, .707, .707], up: [0, .707, -.707], a: .55 }],
+    station: [{ c: [0, 0, .815], r: [.273, .273, .226], p: [0, 0, 1], up: [0, 1, 0], a: 1.1 }]
+  });
 })();

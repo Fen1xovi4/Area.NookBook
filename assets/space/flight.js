@@ -190,6 +190,12 @@
       this.animate(t);
     }
 
+    // Фото пилота в иллюминаторе; у старых glTF-кораблей окна под него нет.
+    face(photo) {
+      if (this.model.face) this.model.face(photo);
+      else if (photo) photo.dispose();
+    }
+
     animate(t) {
       this.time.value = t + this.phase;
       this.model.update(this.time.value);

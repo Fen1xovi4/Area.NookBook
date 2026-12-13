@@ -154,6 +154,36 @@
     scene.add(sun, edge);
   }
 
+  // Иллюминаторы, в которые садится пилот (фото лица). c — центр стеклянного
+  // эллипсоида, r — его полуоси, p — куда смотрит окно, up — где у лица верх,
+  // a — угол раскрыва. Фото ложится на стекло куполом, а не плоской наклейкой.
+  const windows = Object.create(null);
+  function faceCap(w) {
+    const p = new T.Vector3(...w.p).normalize(), e2 = new T.Vector3(...w.up).normalize();
+    const e1 = new T.Vector3().crossVectors(e2, p), d = new T.Vector3();
+    const rings = 10, sides = 36, pos = [], uv = [], index = [];
+    for (let i = 0; i <= rings; i++) {
+      for (let j = 0; j < sides; j++) {
+        const rho = i / rings, phi = 2 * PI * j / sides, theta = rho * w.a;
+        const x = Math.cos(phi), y = Math.sin(phi);
+        d.copy(p).multiplyScalar(Math.cos(theta))
+          .addScaledVector(e1, Math.sin(theta) * x).addScaledVector(e2, Math.sin(theta) * y);
+        const r = 1.02 / Math.hypot(d.x / w.r[0], d.y / w.r[1], d.z / w.r[2]);
+        pos.push(w.c[0] + d.x * r, w.c[1] + d.y * r, w.c[2] + d.z * r);
+        uv.push(0.5 + 0.5 * rho * x, 0.5 + 0.5 * rho * y);
+        if (!i) continue;
+        const a = (i - 1) * sides + j, b = (i - 1) * sides + (j + 1) % sides;
+        index.push(a, b + sides, b, a, a + sides, b + sides);   // лицом наружу
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  }
+
   const projection = { shuttle: 'top', orbiter: 'front' };
   function build(name) {
     const root = new T.Group(), model = new T.Group();
@@ -166,13 +196,14 @@
     model.scale.setScalar(scale);
     model.position.copy(bounds.getCenter(new T.Vector3())).multiplyScalar(-scale);
     PaintedUV.applyPlanar(root, projection[name] || 'side');
-    return { root, animate };
+    return { root, animate, faces: (windows[name] || []).map(faceCap) };
   }
 
   function create(name, texture) {
     const tpl = templates[name] || (templates[name] = build(name));
     const root = tpl.root.clone(true), parts = Object.create(null);
-    let paint = null;
+    let paint = null, pilot = null;
+    const body = root.children[0], pilotMeshes = [];
     root.traverse(o => {
       if (o.name) parts[o.name] = o;
       if (!texture || !o.isMesh || !o.material.name.startsWith('paint:')) return;
@@ -184,8 +215,26 @@
     return {
       root, parts,
       update(t) { if (tpl.animate) tpl.animate(parts, t); },
+      // Фото пилота в иллюминаторах; null — убрать. Немного светится само,
+      // чтобы лицо читалось и на теневой стороне корабля.
+      face(photo) {
+        pilotMeshes.splice(0).forEach(m => body.remove(m));
+        if (pilot) { pilot.map.dispose(); pilot.dispose(); pilot = null; }
+        if (!photo) return;
+        photo.encoding = T.sRGBEncoding;
+        pilot = new T.MeshStandardMaterial({
+          map: photo, emissiveMap: photo, emissive: 0xffffff, emissiveIntensity: 0.3,
+          roughness: 0.3, metalness: 0, envMapIntensity: 0.5
+        });
+        for (const cap of tpl.faces) {
+          const m = new T.Mesh(cap, pilot);
+          pilotMeshes.push(m);
+          body.add(m);
+        }
+      },
       dispose() {
         // Геометрия и штатные материалы общие для всех экземпляров.
+        if (pilot) { pilot.map.dispose(); pilot.dispose(); }
         if (paint) paint.dispose();
         if (texture) texture.dispose();
       }
@@ -337,6 +386,13 @@
   // сохраняют свою исходную геометрию и проекцию.
   const previous = { rocket: 'nova', spaceship: 'shuttle', satellite: 'orbiter' };
   function stock(name) { return previous[name] || name; }
-  window.SpaceModels = { create, light, pose, stock, register(list) { Object.assign(builders, list); } };
-  SpaceModels.register({ nova, shuttle, orbiter });
+  window.SpaceModels = {
+    create, light, pose, stock,
+    register(list, glass) { Object.assign(builders, list); Object.assign(windows, glass); }
+  };
+  SpaceModels.register({ nova, shuttle, orbiter }, {
+    nova: [-1, 1].map(s => ({ c: [s * 0.481, 0, 0.093], r: [0.105, 0.189, 0.189], p: [s, 0, 0], up: [0, 1, 0], a: 1.2 })),
+    shuttle: [{ c: [0, 0.218, 0.388], r: [0.259, 0.208, 0.364], p: [0, 1, 0], up: [0, 0, 1], a: 0.9 }],
+    orbiter: [{ c: [0, 0, 0.388], r: [0.117, 0.117, 0.083], p: [0, 0, 1], up: [0, 1, 0], a: 1.05 }]
+  });
 })();

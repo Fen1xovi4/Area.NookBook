@@ -65,6 +65,31 @@
   .card .name { font-weight: 600; }
   .card .date { color: var(--muted); font-size: 12.5px; }
   .card button { align-self: stretch; }
+  /* космос: пилот в иллюминаторе */
+  .pilotrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pilotrow .pilotface {
+    width: 44px; height: 44px; border-radius: 50%; object-fit: cover;
+    border: 2px solid #ffc96a; background: #0a2233; flex: none;
+  }
+  .pilotrow .pilot-set { flex: 1 1 120px; }
+  .pilotrow .pilot-off { flex: 1 1 100%; font-size: 12.5px; padding: 6px 10px; }
+  #pilot {
+    position: fixed; inset: 0; z-index: 50; overflow: auto;
+    background: rgba(4, 12, 26, 0.96); padding: 18px 16px 24px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  #pilot[hidden] { display: none; }
+  #pilot h2 { margin: 0; font-size: 20px; }
+  #pilot p { margin: 0; color: var(--muted); font-size: 13.5px; text-align: center; max-width: 340px; }
+  #pilot canvas {
+    width: min(100%, 320px); aspect-ratio: 1; border-radius: 18px;
+    background: #0a2233; touch-action: none; cursor: grab;
+  }
+  #pilot .zoomrow { display: flex; align-items: center; gap: 10px; width: min(100%, 320px); color: var(--muted); font-size: 13px; }
+  #pilot .zoomrow input { flex: 1; }
+  #pilot .btns { display: flex; flex-direction: column; gap: 8px; width: min(100%, 320px); }
+  #pilot .go { background: #ffc96a; color: #2b1c00; border-color: #ffc96a; font-weight: 600; }
+  #pilot .err { color: var(--danger); min-height: 1em; }
 
   .empty {
     text-align: center; color: var(--muted);
@@ -261,6 +286,24 @@
   </div>
 
   <div class="grid" id="grid"></div>
+
+  <!-- космос: подгонка фото пилота под иллюминатор -->
+  <div id="pilot" hidden>
+    <h2 data-t="adm.pilot.title"></h2>
+    <p data-t="adm.pilot.hint"></p>
+    <canvas id="pilot-canvas" width="480" height="480"></canvas>
+    <div class="zoomrow">
+      <label for="pilot-zoom" data-t="adm.pilot.zoom"></label>
+      <input type="range" id="pilot-zoom" min="100" max="320" value="130">
+    </div>
+    <p class="err" id="pilot-err"></p>
+    <div class="btns">
+      <button class="go" id="pilot-use" type="button" data-t="adm.pilot.use"></button>
+      <button id="pilot-retake" type="button" data-t="adm.pilot.retake"></button>
+      <button id="pilot-cancel" type="button" data-t="adm.pilot.cancel"></button>
+    </div>
+  </div>
+  <input type="file" id="pilot-file" accept="image/*" capture="user" hidden>
 
   <div class="empty" id="empty" hidden>
     <div class="big">🫧</div>
@@ -746,12 +789,13 @@
     card._retitle = function () {
       card.querySelector('.date').textContent =
         (pack ? I18N.t('adm.fish.pack') : '') + fmtDate(item.created);
-      card.querySelector('button').textContent = I18N.t('adm.fish.del');
+      card.querySelector('button.danger').textContent = I18N.t('adm.fish.del');
+      pilotRow(card, card._item || item);
     };
     card._retitle();
 
-    card.querySelector('button').onclick = function () {
-      var btn = this, shot = card.querySelector('img');
+    card.querySelector('button.danger').onclick = function () {
+      var btn = this, shot = card.querySelector('.card > img');
       Modal.confirm({
         title: T('adm.fish.del.title'),
         // Про рисунок говорим отдельно: он единственный здесь
@@ -767,6 +811,161 @@
       });
     };
     return card;
+  }
+
+  // ── космос: пилот в иллюминаторе ─────────────────────────────────────────
+  // Фото лица снимают или выбирают прямо здесь (на телефоне откроется
+  // фронтальная камера), подгоняют под круг и отправляют квадратом 256 px:
+  // на модели оно ложится на стекло иллюминатора. Окно под пилота есть только
+  // у новых моделей — у старых glTF-кораблей с рисунком кнопки нет.
+  var PILOT = { item: null, bmp: null, x: 0, y: 0, drag: null };
+  var PILOT_W = 480, PILOT_R = 200, PILOT_OUT = 256;
+  var pilotBox = document.getElementById('pilot');
+  var pilotCv = document.getElementById('pilot-canvas');
+  var pilotFile = document.getElementById('pilot-file');
+  var pilotZoom = document.getElementById('pilot-zoom');
+
+  function canPilot(item) {
+    if (meta.world !== 'space') return false;
+    if (item.type === 'pack') return true;
+    var model = manifestModels[item.kind];
+    return !!model && model.url.indexOf('space:') === 0;
+  }
+
+  function pilotScale() {
+    return Math.max(PILOT_W / PILOT.bmp.width, PILOT_W / PILOT.bmp.height) * pilotZoom.value / 100;
+  }
+
+  // Рисует фото со сдвигом и масштабом в квадрат стороной size, где круг
+  // иллюминатора занимает долю k стороны.
+  function pilotDraw(ctx, size, k) {
+    var s = pilotScale(), w = PILOT.bmp.width * s, h = PILOT.bmp.height * s;
+    PILOT.x = Math.min((w - 2 * PILOT_R) / 2, Math.max(-(w - 2 * PILOT_R) / 2, PILOT.x));
+    PILOT.y = Math.min((h - 2 * PILOT_R) / 2, Math.max(-(h - 2 * PILOT_R) / 2, PILOT.y));
+    var f = size * k / (2 * PILOT_R);
+    ctx.drawImage(PILOT.bmp, size / 2 + (PILOT.x - w / 2) * f, size / 2 + (PILOT.y - h / 2) * f, w * f, h * f);
+  }
+
+  function pilotPaint() {
+    if (!PILOT.bmp) return;
+    var ctx = pilotCv.getContext('2d');
+    ctx.clearRect(0, 0, PILOT_W, PILOT_W);
+    pilotDraw(ctx, PILOT_W, 2 * PILOT_R / PILOT_W);
+    // затемняем всё, что не попадёт в иллюминатор
+    ctx.fillStyle = 'rgba(4, 14, 30, 0.72)';
+    ctx.beginPath();
+    ctx.rect(0, 0, PILOT_W, PILOT_W);
+    ctx.arc(PILOT_W / 2, PILOT_W / 2, PILOT_R, 0, Math.PI * 2, true);
+    ctx.fill();
+    ctx.strokeStyle = '#ffc96a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(PILOT_W / 2, PILOT_W / 2, PILOT_R, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  function pilotClose() {
+    pilotBox.hidden = true;
+    if (PILOT.bmp && PILOT.bmp.close) PILOT.bmp.close();
+    PILOT.bmp = PILOT.item = null;
+  }
+
+  function pilotOpen(file) {
+    var ready = function (bmp) {
+      if (PILOT.bmp && PILOT.bmp.close) PILOT.bmp.close();
+      PILOT.bmp = bmp;
+      PILOT.x = PILOT.y = 0;
+      pilotZoom.value = 130;
+      document.getElementById('pilot-err').textContent = '';
+      pilotBox.hidden = false;
+      pilotPaint();
+    };
+    var bad = function () {
+      Modal.alert({ title: I18N.t('adm.pilot.fail'), text: I18N.t('adm.pilot.badphoto') });
+    };
+    // createImageBitmap сам учитывает поворот из EXIF; старым браузерам — <img>.
+    if (window.createImageBitmap) return createImageBitmap(file).then(ready, bad);
+    var img = new Image();
+    img.onload = function () { ready(img); };
+    img.onerror = bad;
+    img.src = URL.createObjectURL(file);
+  }
+
+  function pilotPick(item) {
+    PILOT.item = item;
+    pilotFile.value = '';
+    pilotFile.click();
+  }
+
+  pilotFile.onchange = function () {
+    if (pilotFile.files && pilotFile.files[0] && PILOT.item) pilotOpen(pilotFile.files[0]);
+  };
+  pilotZoom.oninput = pilotPaint;
+  pilotCv.addEventListener('pointerdown', function (e) {
+    pilotCv.setPointerCapture(e.pointerId);
+    PILOT.drag = { x: e.clientX, y: e.clientY };
+  });
+  pilotCv.addEventListener('pointermove', function (e) {
+    if (!PILOT.drag || !PILOT.bmp) return;
+    var k = PILOT_W / pilotCv.clientWidth;
+    PILOT.x += (e.clientX - PILOT.drag.x) * k;
+    PILOT.y += (e.clientY - PILOT.drag.y) * k;
+    PILOT.drag = { x: e.clientX, y: e.clientY };
+    pilotPaint();
+  });
+  pilotCv.addEventListener('pointerup', function () { PILOT.drag = null; });
+  pilotCv.addEventListener('pointercancel', function () { PILOT.drag = null; });
+  document.getElementById('pilot-cancel').onclick = pilotClose;
+  document.getElementById('pilot-retake').onclick = function () { pilotFile.value = ''; pilotFile.click(); };
+  document.getElementById('pilot-use').onclick = function () {
+    if (!PILOT.bmp || !PILOT.item) return;
+    var btn = this, out = document.createElement('canvas');
+    out.width = out.height = PILOT_OUT;
+    pilotDraw(out.getContext('2d'), PILOT_OUT, 1);
+    btn.disabled = true;
+    var failed = function () {
+      document.getElementById('pilot-err').textContent = I18N.t('adm.pilot.fail');
+    };
+    Tank.send(Tank.api + '/fish/' + PILOT.item.id + '/face', {
+      body: JSON.stringify({ image: out.toDataURL('image/jpeg', 0.86) })
+    }).then(function (r) {
+      if (!guard(r)) return pilotClose();
+      if (!r.ok) return failed();
+      pilotClose();
+      refresh();
+    }, failed).then(function () { btn.disabled = false; });
+  };
+
+  // Кнопки пилота в карточке: зовётся при создании и на каждом обновлении
+  // списка — фото могли поставить или снять с другого устройства.
+  function pilotRow(card, item) {
+    var row = card.querySelector('.pilotrow');
+    if (!canPilot(item)) { if (row) row.remove(); return; }
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'pilotrow';
+      row.innerHTML = '<img class="pilotface" alt="" hidden>' +
+        '<button class="pilot-set" type="button"></button>' +
+        '<button class="pilot-off" type="button" hidden></button>';
+      card.querySelector('.body').insertBefore(row, card.querySelector('button.danger'));
+      row.querySelector('.pilot-set').onclick = function () { pilotPick(card._item); };
+      row.querySelector('.pilot-off').onclick = function () {
+        var btn = this;
+        btn.disabled = true;
+        Tank.send(Tank.api + '/fish/' + card._item.id + '/face', { method: 'DELETE' })
+          .then(function (r) { guard(r); refresh(); }, refresh)
+          .then(function () { btn.disabled = false; });
+      };
+    }
+    var face = row.querySelector('.pilotface');
+    if (item.face) {
+      var src = Tank.api + '/fish/' + item.id + '/face.jpg?v=' + item.face;
+      if (face.getAttribute('src') !== src) face.src = src;
+    }
+    face.hidden = !item.face;
+    row.querySelector('.pilot-off').hidden = !item.face;
+    row.querySelector('.pilot-set').textContent = I18N.t(item.face ? 'adm.pilot.change' : 'adm.pilot.add');
+    row.querySelector('.pilot-off').textContent = I18N.t('adm.pilot.remove');
   }
 
   // Карточки живут между опросами. Раньше сетка собиралась заново каждые пять
@@ -794,6 +993,8 @@
           card._item = item;
           drawingThumb(card, item);
         }
+        card._item = item;
+        pilotRow(card, item);
         // Русское название приезжает манифестом позже самой рыбки.
         card.querySelector('.name').textContent = fishName(item);
         // Перестановка готового узла картинку не перезагружает.
