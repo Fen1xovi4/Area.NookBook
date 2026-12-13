@@ -31,6 +31,13 @@
     background: #ffc96a; border-color: #ffc96a; color: #2b1c00;
   }
   #shoot[hidden] { display: none; }
+  /* назад к моделям: сам мир с кораблями, оттуда же открывается управление */
+  #toworld {
+    display: block; margin-top: 12px; padding: 14px 16px; border-radius: 14px;
+    border: 1px solid rgba(140, 200, 255, 0.3); background: rgba(140, 200, 255, 0.1);
+    color: var(--ink); text-decoration: none; font-weight: 600;
+  }
+  #toworld[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -39,6 +46,7 @@
   <h1 id="title"></h1>
   <p id="sub"></p>
   <button id="shoot" type="button"></button>
+  <a id="toworld" hidden></a>
 </main></div>
 
 <script src="/assets/i18n.js"></script>
@@ -63,6 +71,10 @@
       I18N.t(state === 'done' ? 'pilot.done.sub' : state === 'expired' ? 'pilot.expired.sub' : 'pilot.sub');
     shoot.hidden = state === 'expired';
     shoot.textContent = I18N.t(state === 'done' ? 'pilot.again' : 'pilot.shoot');
+    var back = document.getElementById('toworld');
+    back.hidden = !Tank.id;
+    back.href = Tank.url || '/';
+    back.textContent = I18N.t('pilot.toworld');
   }
 
   function save(image) {

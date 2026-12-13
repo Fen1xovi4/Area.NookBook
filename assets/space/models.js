@@ -158,6 +158,7 @@
   // эллипсоида, r — его полуоси, p — куда смотрит окно, up — где у лица верх,
   // a — угол раскрыва. Фото ложится на стекло куполом, а не плоской наклейкой.
   const windows = Object.create(null);
+  const turnA = new T.Vector3(), turnB = new T.Vector3();
   function faceCap(w) {
     const p = new T.Vector3(...w.p).normalize(), e2 = new T.Vector3(...w.up).normalize();
     const e1 = new T.Vector3().crossVectors(e2, p), d = new T.Vector3();
@@ -181,6 +182,8 @@
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.setIndex(index);
     g.computeVertexNormals();
+    // turn: окно видно сверху, и пилот поворачивает голову к зрителю (см. turn()).
+    if (w.turn) g.userData = { e1: e1.toArray(), e2: e2.toArray() };
     return g;
   }
 
@@ -215,6 +218,21 @@
     return {
       root, parts,
       update(t) { if (tpl.animate) tpl.animate(parts, t); },
+      // Шаттл показывает кабину сверху и летит то влево, то вправо: с
+      // неподвижным фото лицо лежало бы боком. Поэтому пилот «поворачивает
+      // голову» — фото крутится в окне так, чтобы макушка смотрела вверх.
+      turn() {
+        if (!pilot) return;
+        for (const m of pilotMeshes) {
+          const axes = m.geometry.userData;
+          if (!axes.e1) continue;
+          root.updateMatrixWorld(true);
+          const right = turnA.fromArray(axes.e1).transformDirection(m.matrixWorld);
+          const up = turnB.fromArray(axes.e2).transformDirection(m.matrixWorld);
+          pilot.map.center.set(0.5, 0.5);
+          pilot.map.rotation = -Math.atan2(right.y, up.y);
+        }
+      },
       // Фото пилота в иллюминаторах; null — убрать. Немного светится само,
       // чтобы лицо читалось и на теневой стороне корабля.
       face(photo) {
@@ -392,7 +410,8 @@
   };
   SpaceModels.register({ nova, shuttle, orbiter }, {
     nova: [-1, 1].map(s => ({ c: [s * 0.481, 0, 0.093], r: [0.105, 0.189, 0.189], p: [s, 0, 0], up: [0, 1, 0], a: 1.2 })),
-    shuttle: [{ c: [0, 0.218, 0.388], r: [0.259, 0.208, 0.364], p: [0, 1, 0], up: [0, 0, 1], a: 0.9 }],
+    // Пилот сидит лицом к носу: окно наклонено вперёд, макушка — к хвосту.
+    shuttle: [{ c: [0, 0.218, 0.388], r: [0.259, 0.208, 0.364], p: [0, 0.906, 0.423], up: [0, 0.423, -0.906], a: 0.85, turn: true }],
     orbiter: [{ c: [0, 0, 0.388], r: [0.117, 0.117, 0.083], p: [0, 0, 1], up: [0, 1, 0], a: 1.05 }]
   });
 })();

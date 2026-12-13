@@ -187,6 +187,7 @@
         obj.rotateY((kind === 'station' ? 0.81 : 0) + wave * 0.42);
         obj.rotateZ(0.19 * Math.cos(t * 0.52 + this.phase));
       }
+      if (kind === 'shuttle' && this.model.turn) this.model.turn();
       this.animate(t);
     }
 
