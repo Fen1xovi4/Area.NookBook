@@ -154,7 +154,7 @@
     scene.add(sun, edge);
   }
 
-  const projection = { shuttle: 'top', orbiter: 'front', astrobot: 'front' };
+  const projection = { shuttle: 'top', orbiter: 'front' };
   function build(name) {
     const root = new T.Group(), model = new T.Group();
     const animate = builders[name](toolkit(model));
@@ -196,8 +196,7 @@
   const poses = {
     nova: [0.09, 1.23, 0.48], shuttle: [0.79, 2.37, 0.05],
     orbiter: [0.13, -0.29, -0.15], saucer: [0.34, 0.35, -0.12],
-    station: [0.28, 0.85, 0.22], rover: [0.26, 1.03, 0.03],
-    spacewhale: [0.14, 1.24, 0.14], astrobot: [0.04, 0.32, -0.12]
+    station: [0.28, 0.85, 0.22]
   };
   function pose(root, name, t = 0) {
     const [pitch, yaw, roll] = poses[name];

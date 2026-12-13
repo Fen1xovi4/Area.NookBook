@@ -7,10 +7,7 @@
     shuttle:    { size: 1.42, pace: 0.185, climb: 1.18, jet: 0.105 },
     orbiter:    { size: 1.46, pace: 0.064, climb: 0.43 },
     saucer:     { size: 1.20, pace: 0.155, climb: 1.24 },
-    rover:      { size: 1.17, pace: 0.106, climb: 0.27 },
-    station:    { size: 1.36, pace: 0.042, climb: 0.30 },
-    spacewhale: { size: 1.53, pace: 0.147, climb: 1.16 },
-    astrobot:   { size: 0.96, pace: 0.108, climb: 0.81, jet: 0.057 }
+    station:    { size: 1.36, pace: 0.042, climb: 0.30 }
   };
 
   // Все частицы одной струи рисуются одним вызовом. Ширина в пикселях
@@ -53,7 +50,6 @@
     const jet = new T.Points(sparks, material);
     jet.frustumCulled = false;
     jet.onBeforeRender = renderer => { material.uniforms.height.value = renderer.domElement.height; };
-    if (name === 'astrobot') jet.rotation.x = -1.08;
     socket.add(jet);
     return material;
   }
@@ -94,6 +90,12 @@
     });
   }
 
+  // Глубина сцены: у каждой модели свой «слой», который медленно ходит
+  // от переднего плана к дальнему и обратно. Камера стоит на z = 15.5.
+  const Z_MID = -8.5, Z_HALF = 11, SWING = 2.2;
+  // Верх процедурной планеты (центр [0, -44, -20], радиус 42) на глубине z.
+  const ground = z => -44 + Math.sqrt(Math.max(0, 1764 - (z + 20) * (z + 20)));
+
   const target = new T.Vector3(), ahead = new T.Vector3();
   class Ship {
     constructor(model, kind, size, legacySheet) {
@@ -106,6 +108,10 @@
       this.rate = this.profile.pace * (0.88 + Math.random() * 0.24);
       this.direction = Math.random() < 0.5 ? -1 : 1;
       this.legacySheet = legacySheet;
+      // Полный проход слоя туда и обратно занимает 75–120 секунд.
+      this.laneRate = 2 * Math.PI / (75 + Math.random() * 45);
+      this.lanePhase = Math.random() * Math.PI * 2;
+      this.depth = Z_MID;
       this.offset = new T.Vector2();
       this.screen = new T.Vector2();
       this.time = { value: 0 };
@@ -113,25 +119,40 @@
         .map(socket => exhaust(socket, kind, this.profile.jet, this.time));
     }
 
-    // Эллипсы разной глубины; петля разворота проходит внутри кадра.
+    lane(t) { return Z_MID + Z_HALF * Math.cos(this.lanePhase + t * this.laneRate); }
+
+    // Эллипс вокруг своего слоя; петля разворота проходит внутри кадра.
+    // Дальние слои шире: на экране размах тот же, что у ближних.
     point(u, camera, out) {
-      const phase = this.phase;
-      // На телефоне сокращаем также глубину, иначе почти весь полёт
+      const phase = this.phase, e = camera.projectionMatrix.elements;
+      // На телефоне сокращаем качание по глубине, иначе почти весь полёт
       // зритель будет видеть корабль с носа или со стороны двигателей.
-      const depth = 3.65 * Math.min(1, camera.aspect * camera.aspect);
-      const z = -0.5 + depth * Math.cos(u) + 1.58 * Math.cos(phase);
-      const half = (camera.position.z - z) / camera.projectionMatrix.elements[5];
-      const radius = Math.max(0.55, 5.2 * camera.aspect - this.scale * 1.1);
-      const band = this.kind === 'rover' ? -0.53 : 0.38 * Math.sin(phase);
-      const climb = this.profile.climb * Math.sin(u * 1.87 + phase);
-      const height = band * half + climb * Math.min(1, half / 4.5);
-      return out.set(this.direction * radius * Math.sin(u), camera.position.y + height, z);
+      const z = this.depth + SWING * Math.min(1, camera.aspect * camera.aspect) * Math.cos(u);
+      const half = (camera.position.z - z) / e[5];
+      const laneHalf = (camera.position.z - this.depth) / e[5];
+      const radius = Math.max(0.55, 0.87 * laneHalf * camera.aspect - this.scale * 1.1);
+      const climb = this.profile.climb * Math.sin(u * 1.87 + phase) * half / 5.95;
+      const y = camera.position.y + 0.38 * Math.sin(phase) * half + climb;
+      return out.set(this.direction * radius * Math.sin(u),
+        Math.max(y, ground(z) + this.scale * 1.2), z);
     }
 
-    // При добавлении стараемся не перекрыть уже видимые рисунки.
+    // Новая модель занимает самый свободный слой глубины (первая — ближний),
+    // а внутри него — место, где не перекрывает уже видимые рисунки.
     launch(camera, others, t) {
       this.offset.set(0, 0);
-      let best = -Infinity;
+      let best = -Infinity, lane = 0;
+      for (let i = 0; i < 12; i++) {
+        const a = (i + Math.random() * 0.5) * Math.PI / 6;
+        const z = Z_MID + Z_HALF * Math.cos(a);
+        let score = Z_HALF;
+        for (const other of others) score = Math.min(score, Math.abs(z - other.depth));
+        score += 0.3 * Z_HALF * Math.cos(a);
+        if (score > best) { best = score; lane = a; }
+      }
+      this.lanePhase = lane - t * this.laneRate;
+      this.depth = this.lane(t);
+      best = -Infinity;
       for (let i = 0; i < 10; i++) {
         const u = (Math.random() - 0.5) * 2.45;
         this.point(u, camera, target).project(camera);
@@ -148,21 +169,18 @@
     fly(t, camera) {
       const u = this.start + t * this.rate;
       const obj = this.root, kind = this.kind;
+      this.depth = this.lane(t);
       this.point(u, camera, obj.position);
       const wave = Math.sin(t * 0.71 + this.phase);
-      if (kind === 'nova' || kind === 'shuttle' || kind === 'spacewhale' || kind === 'rover') {
+      if (kind === 'nova' || kind === 'shuttle') {
         this.point(u + 0.018, camera, ahead);
         ahead.sub(obj.position);
         const side = ahead.x / Math.max(0.001, ahead.length());
-        if (kind === 'rover') ahead.y *= 0.1;
         obj.lookAt(ahead.add(obj.position));
         // На вираже показываем верх крыльев, где находится раскраска.
-        const bank = kind === 'shuttle' ? 0.89 : kind === 'nova' ? 0.21 : 0;
-        obj.rotateZ(side * (bank + wave * 0.13));
-        if (kind === 'rover') obj.rotateX(0.19);
-        if (kind === 'spacewhale') obj.rotateX(0.095 * Math.sin(t * 2.4 + this.phase));
+        obj.rotateZ(side * ((kind === 'shuttle' ? 0.89 : 0.21) + wave * 0.13));
       } else {
-        // Спутник и робот редко отворачиваются от зрителя.
+        // Спутник, тарелка и станция редко отворачиваются от зрителя.
         obj.lookAt(camera.position);
         if (kind === 'orbiter' && this.legacySheet) obj.rotateX(1.17);
         else obj.rotateX(kind === 'saucer' ? 0.33 : 0.11);
@@ -183,8 +201,10 @@
     }
   }
 
-  // Две орбиты могут пересекаться на экране даже на разной глубине.
-  // Мягко разводим силуэты в плоскости экрана, затем отпускаем их обратно.
+  // Модели на разной глубине спокойно проходят одна за другой: ближняя
+  // заслоняет дальнюю. Разводим на экране только те, что оказались на одной
+  // глубине и иначе прошли бы друг сквозь друга, — и тем мягче, чем дальше
+  // они по глубине.
   function update(ships, camera, t, dt) {
     if (!ships.length) return;
     const aspect = camera.aspect;
@@ -204,10 +224,13 @@
         const a = ships[i];
         for (let j = 0; j < i; j++) {
           const b = ships[j], min = a.radius + b.radius;
+          const reach = (a.root.scale.x + b.root.scale.x) * 1.3;
+          const near = 1 - Math.abs(a.root.position.z - b.root.position.z) / reach;
+          if (near <= 0) continue;
           const dx = a.screen.x - b.screen.x, dy = a.screen.y - b.screen.y;
           const d = Math.hypot(dx, dy);
           if (d >= min || !d) continue;
-          const k = push * (min - d) / d;
+          const k = push * near * (min - d) / d;
           a.screen.x += dx * k; a.screen.y += dy * k;
           b.screen.x -= dx * k; b.screen.y -= dy * k;
         }

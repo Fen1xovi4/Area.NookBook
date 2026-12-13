@@ -151,7 +151,9 @@ const SPECIES = [
     model: '/assets/models/space/satellite/satellite.gltf',
     titles: { ru: 'Спутник',           en: 'Satellite',         pl: 'Satelita' } },
 
-  // Эти модели строит SpaceModels. Для новых силуэтов выделены свои метки:
+  // Эти модели строит SpaceModels. Луноход, кит и робот убраны из игры
+  // (hidden), строки остаются ради кодов меток.
+  // Для новых силуэтов выделены свои метки:
   // например, у шаттла вид сверху, а у прежнего корабля был вид сбоку.
   { name: 'nova',       len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:nova',
     titles: { ru: 'Ракета',               en: 'Rocket',          pl: 'Rakieta' } },
@@ -161,13 +163,13 @@ const SPECIES = [
     titles: { ru: 'Спутник',              en: 'Satellite',       pl: 'Satelita' } },
   { name: 'saucer',     len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:saucer',
     titles: { ru: 'Летающая тарелка',     en: 'Flying saucer',   pl: 'Latający spodek' } },
-  { name: 'rover',      len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:rover',
+  { name: 'rover',      len: 1, hidden: true, world: 'space', projection: 'side',  frame: 'identity', model: 'space:rover',
     titles: { ru: 'Луноход',              en: 'Moon rover',      pl: 'Łazik księżycowy' } },
   { name: 'station',    len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:station',
     titles: { ru: 'Космическая станция',  en: 'Space station',   pl: 'Stacja kosmiczna' } },
-  { name: 'spacewhale', len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:spacewhale',
+  { name: 'spacewhale', len: 1, hidden: true, world: 'space', projection: 'side',  frame: 'identity', model: 'space:spacewhale',
     titles: { ru: 'Космический кит',      en: 'Space whale',     pl: 'Kosmiczny wieloryb' } },
-  { name: 'astrobot',   len: 1, world: 'space', projection: 'front', frame: 'identity', model: 'space:astrobot',
+  { name: 'astrobot',   len: 1, hidden: true, world: 'space', projection: 'front', frame: 'identity', model: 'space:astrobot',
     titles: { ru: 'Робот-космонавт',      en: 'Astronaut robot', pl: 'Robot astronauta' } }
 ];
 

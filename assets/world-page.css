@@ -123,8 +123,8 @@ body { background: #101013; }
 .menu .packitem .t { font-size: 11px; line-height: 1.25; color: var(--muted); text-align: center; }
 .menu .packitem[disabled] { opacity: 0.5; cursor: default; }
 
-/* Космос: два полных ряда на большом экране, две колонки на телефоне. */
-.menu .space-pack { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+/* Космос: три колонки на большом экране, две на телефоне. */
+.menu .space-pack { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .menu .space-pack .packitem {
   gap: 8px; padding: 8px 6px 10px;
   background: radial-gradient(ellipse at 50% 35%, #213b65, #0d1b32 80%);

@@ -19,7 +19,7 @@
 
 ## 3D-модели космоса
 
-Новая серия из восьми моделей создана для Area.NookBook средствами Three.js
+Новая серия из пяти моделей создана для Area.NookBook средствами Three.js
 в `assets/space/models.js` и `assets/space/extra.js`. Для уже раскрашенных
 листов первой серии сохранены исходные модели из `assets/models/space/`.
 

@@ -72,7 +72,7 @@
   }
 
   function arrange(ships, camera, t) {
-    const cols = camera.aspect < 1 ? 2 : 4;
+    const cols = camera.aspect < 1 ? 2 : ships.length > 4 ? Math.ceil(ships.length / 2) : 4;
     const rows = Math.ceil(ships.length / cols);
     const unit = camera.position.z * 2 / camera.projectionMatrix.elements[5] / innerHeight;
     const w = innerWidth / cols, h = (innerHeight - 68) / rows;

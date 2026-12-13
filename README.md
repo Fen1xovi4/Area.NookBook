@@ -84,7 +84,7 @@ the aquarium from a phone or a TV on the same Wi-Fi.
 ## Space
 
 After starting the server, open the [space preview](http://localhost:8000/demos/space.html?preview).
-Switch between the eight original models and sample drawings, then select
+Switch between the five original models and sample drawings, then select
 **Flight** to see them in orbit. The preview creates no worlds and uploads no drawings.
 
 ![Space models](docs/screenshots/space.jpg)
@@ -92,7 +92,7 @@ Switch between the eight original models and sample drawings, then select
 For your own drawings, create a Space world on the home page and print the
 [A4 sheets](assets/pdf/space.en.pdf). Colour the white areas and photograph the sheet
 from the world menu. Windows, trim and lights keep their own materials.
-The eight new models are built in the browser from `assets/space/`.
+The five new models are built in the browser from `assets/space/`.
 Older rocket, spaceship and satellite drawings still use the original files in
 `assets/models/space/`. Run `node --test tools/space.test.js` to check the models,
 sheet projections and flight without starting the server.

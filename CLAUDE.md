@@ -14,8 +14,7 @@
   картинка (`assets/backgrounds/space-*.jpg`, выбор в админке), без неё —
   процедурная планета со звёздами; есть «готовые модели» из набора.
   Витрина без создания мира: `/demos/space.html?preview`.
-  Восемь моделей (nova, shuttle, orbiter, saucer, rover, station, spacewhale,
-  astrobot) **строятся кодом** в `assets/space/models.js` + `extra.js`
+  Пять моделей (nova, shuttle, orbiter, saucer, station) **строятся кодом** в `assets/space/models.js` + `extra.js`
   (`SpaceModels`, в манифесте `model: 'space:<имя>'`), полёт —
   `assets/space/flight.js`, витрина — `preview.js`. Рисунок ложится только
   на детали с материалом `paint:*`; стекло, металл и огни свои — на листе
@@ -25,6 +24,11 @@
   старые glTF, но в печать, PDF и меню «готовых» она не попадает, а готовые
   записи без рисунка показываются новыми моделями (`SpaceModels.stock()`:
   rocket→nova, spaceship→shuttle, satellite→orbiter). Строки `legacy` не удалять.
+  Луноход, кит и робот (rover, spacewhale, astrobot) убраны 2026-12-13:
+  строки в `SPECIES` остались с `hidden: true` ради кодов меток.
+  Полёт: у каждой модели свой слой глубины (`lane` в flight.js), он медленно
+  ходит от переднего плана к дальнему; на экране разводятся только модели,
+  оказавшиеся на одной глубине.
   Проверка без сервера: `node --test tools/space.test.js`;
 - **xmas** — `demos/xmas.html`: ёлка подо льдом, игрушки приносят праздничные
   герои или рыбки. Сцена, модели и листы — из апстрима, с разрешения автора
