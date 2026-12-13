@@ -92,7 +92,7 @@
 
   // Глубина сцены: у каждой модели свой «слой», который медленно ходит
   // от переднего плана к дальнему и обратно. Камера стоит на z = 15.5.
-  const Z_MID = -8.5, Z_HALF = 11, SWING = 2.2;
+  const Z_MID = -8.5, Z_HALF = 11, SWING = 2.2, SHIFT = 6;
   // Верх процедурной планеты (центр [0, -44, -20], радиус 42) на глубине z.
   const ground = z => -44 + Math.sqrt(Math.max(0, 1764 - (z + 20) * (z + 20)));
 
@@ -112,7 +112,7 @@
       this.laneRate = 2 * Math.PI / (75 + Math.random() * 45);
       this.lanePhase = Math.random() * Math.PI * 2;
       this.depth = Z_MID;
-      this.offset = new T.Vector2();
+      this.shift = 0;   // уход по глубине при встрече с другой моделью
       this.screen = new T.Vector2();
       this.time = { value: 0 };
       this.jets = [model.parts.jet1, model.parts.jet2].filter(Boolean)
@@ -140,7 +140,7 @@
     // Новая модель занимает самый свободный слой глубины (первая — ближний),
     // а внутри него — место, где не перекрывает уже видимые рисунки.
     launch(camera, others, t) {
-      this.offset.set(0, 0);
+      this.shift = 0;
       let best = -Infinity, lane = 0;
       for (let i = 0; i < 12; i++) {
         const a = (i + Math.random() * 0.5) * Math.PI / 6;
@@ -169,7 +169,7 @@
     fly(t, camera) {
       const u = this.start + t * this.rate;
       const obj = this.root, kind = this.kind;
-      this.depth = this.lane(t);
+      this.depth = Math.min(Z_MID + Z_HALF, this.lane(t) + this.shift);
       this.point(u, camera, obj.position);
       const wave = Math.sin(t * 0.71 + this.phase);
       if (kind === 'nova' || kind === 'shuttle') {
@@ -201,51 +201,47 @@
     }
   }
 
-  // Модели на разной глубине спокойно проходят одна за другой: ближняя
-  // заслоняет дальнюю. Разводим на экране только те, что оказались на одной
-  // глубине и иначе прошли бы друг сквозь друга, — и тем мягче, чем дальше
-  // они по глубине.
+  // На экране модели друг друга не толкают. Если две сходятся в кадре на
+  // близкой глубине, одна плавно уходит на передний план, другая — вглубь,
+  // и они расходятся одна за другой. Потом сдвиг медленно отпускается.
   function update(ships, camera, t, dt) {
     if (!ships.length) return;
     const aspect = camera.aspect;
     const density = Math.min(1, aspect + 0.27, Math.sqrt(7.5 * aspect / ships.length));
-    const falloff = Math.exp(-1.25 * dt), push = 0.5 * (1 - Math.exp(-12 * dt));
+    const release = Math.exp(-0.3 * dt), step = 1 - Math.exp(-5 * dt);
     for (const ship of ships) {
+      ship.shift *= release;
       ship.fly(t, camera);
       ship.root.scale.setScalar(ship.scale * density);
       const p = ship.root.position;
-      ship.half = (camera.position.z - p.z) / camera.projectionMatrix.elements[5];
-      ship.radius = ship.root.scale.x / ship.half;
-      ship.screen.set(p.x, p.y - camera.position.y).divideScalar(ship.half);
-      ship.screen.add(ship.offset.multiplyScalar(falloff));
+      const half = (camera.position.z - p.z) / camera.projectionMatrix.elements[5];
+      ship.radius = ship.root.scale.x / half;
+      // Край кадра: модель целиком остаётся на экране.
+      const x = Math.max(0, aspect - ship.radius) * half, y = Math.max(0, 1 - ship.radius) * half;
+      p.x = T.MathUtils.clamp(p.x, -x, x);
+      p.y = camera.position.y + T.MathUtils.clamp(p.y - camera.position.y, -y, y);
+      ship.screen.set(p.x, p.y - camera.position.y).divideScalar(half);
     }
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 0; i < ships.length; i++) {
-        const a = ships[i];
-        for (let j = 0; j < i; j++) {
-          const b = ships[j], min = a.radius + b.radius;
-          const reach = (a.root.scale.x + b.root.scale.x) * 1.3;
-          const near = 1 - Math.abs(a.root.position.z - b.root.position.z) / reach;
-          if (near <= 0) continue;
-          const dx = a.screen.x - b.screen.x, dy = a.screen.y - b.screen.y;
-          const d = Math.hypot(dx, dy);
-          if (d >= min || !d) continue;
-          const k = push * near * (min - d) / d;
-          a.screen.x += dx * k; a.screen.y += dy * k;
-          b.screen.x -= dx * k; b.screen.y -= dy * k;
-        }
-      }
-      for (const ship of ships) {
-        const x = Math.max(0, aspect - ship.radius), y = Math.max(0, 1 - ship.radius);
-        ship.screen.x = T.MathUtils.clamp(ship.screen.x, -x, x);
-        ship.screen.y = T.MathUtils.clamp(ship.screen.y, -y, y);
+    for (const ship of ships) ship.want = 0;
+    for (let i = 0; i < ships.length; i++) {
+      const a = ships[i];
+      for (let j = 0; j < i; j++) {
+        // Начинаем расходиться заранее, пока силуэты ещё не соприкоснулись.
+        const b = ships[j], min = (a.radius + b.radius) * 2.2;
+        const d = a.screen.distanceTo(b.screen);
+        if (d >= min) continue;
+        const reach = (a.root.scale.x + b.root.scale.x) * 1.5;
+        const gap = a.root.position.z - b.root.position.z;
+        if (Math.abs(gap) >= reach) continue;
+        const move = (gap >= 0 ? 1 : -1) * (reach - Math.abs(gap)) * Math.min(1, 2 * (1 - d / min)) * step;
+        a.want += move;
+        b.want -= move;
       }
     }
+    // Не быстрее 4 единиц в секунду: без скачков размера.
+    const limit = 4 * dt;
     for (const ship of ships) {
-      const p = ship.root.position;
-      const x = ship.screen.x * ship.half, y = ship.screen.y * ship.half + camera.position.y;
-      ship.offset.set(x - p.x, y - p.y).divideScalar(ship.half);
-      p.set(x, y, p.z);
+      ship.shift = T.MathUtils.clamp(ship.shift + T.MathUtils.clamp(ship.want, -limit, limit), -SHIFT, SHIFT);
     }
   }
 
