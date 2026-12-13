@@ -49,7 +49,8 @@ const STROKE_COLOR = '#8a8a8a';
 //   world      — 'aquarium' | 'space' | 'xmas': в каком мире живёт вид
 //   projection — 'side' | 'top' | 'front': какой стороной вид лежит на листе;
 //                та же пара осей у tools/silhouettes.html и PaintedUV
-//   model      — URL модели; без него берётся /assets/models/pack/<name>/…
+//   model      — URL модели или ключ space:<имя> для SpaceModels
+//   legacy     — старые листы распознаются, но в новую подборку не попадают
 //   frame      — 'identity', если модель нормализована при конвертации
 //                (нос → +Z, спина → +Y) и эвристику осей надо пропустить
 //
@@ -60,6 +61,11 @@ const STROKE_COLOR = '#8a8a8a';
 // │ codes.lock.json: при сдвиге генератор откажется работать.                │
 // └──────────────────────────────────────────────────────────────────────────┘
 const LANGS = ['ru', 'en', 'pl'];
+const SPACE_HINT = {
+  ru: 'Раскрась белые участки. Серые детали сохранят свой цвет.',
+  en: 'Colour the white areas. Grey parts will keep their original colours.',
+  pl: 'Pokoloruj białe pola. Szare części zachowają swoje kolory.'
+};
 
 const SPECIES = [
   { name: 'clownfish',              len: 1.5, eye: null,
@@ -131,20 +137,38 @@ const SPECIES = [
     model: '/assets/models/football/footballer/footballer.gltf',
     titles: { ru: 'Футболист',         en: 'Footballer',        pl: 'Piłkarz' } },
 
-  // ── космос (мир space): ракеты и корабли, лист — вид сбоку
-  //    (спутник — сверху: панели раскрыты в плане, сбоку их не видно) ──
-  { name: 'rocket',           len: 2.2, eye: null,
+  // Первая серия космоса остаётся в манифесте для старых листов и рисунков.
+  { name: 'rocket',           len: 2.2, eye: null, legacy: true,
     world: 'space', projection: 'side', frame: 'identity',
     model: '/assets/models/space/rocket/rocket.gltf',
     titles: { ru: 'Ракета',            en: 'Rocket',            pl: 'Rakieta' } },
-  { name: 'spaceship',        len: 2.0, eye: null,
+  { name: 'spaceship',        len: 2.0, eye: null, legacy: true,
     world: 'space', projection: 'side', frame: 'identity',
     model: '/assets/models/space/spaceship/spaceship.gltf',
     titles: { ru: 'Космический корабль', en: 'Spaceship',       pl: 'Statek kosmiczny' } },
-  { name: 'satellite',        len: 1.4, eye: null,
+  { name: 'satellite',        len: 1.4, eye: null, legacy: true,
     world: 'space', projection: 'top', frame: 'identity',
     model: '/assets/models/space/satellite/satellite.gltf',
-    titles: { ru: 'Спутник',           en: 'Satellite',         pl: 'Satelita' } }
+    titles: { ru: 'Спутник',           en: 'Satellite',         pl: 'Satelita' } },
+
+  // Эти модели строит SpaceModels. Для новых силуэтов выделены свои метки:
+  // например, у шаттла вид сверху, а у прежнего корабля был вид сбоку.
+  { name: 'nova',       len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:nova',
+    titles: { ru: 'Ракета',               en: 'Rocket',          pl: 'Rakieta' } },
+  { name: 'shuttle',    len: 1, world: 'space', projection: 'top',   frame: 'identity', model: 'space:shuttle',
+    titles: { ru: 'Космический шаттл',    en: 'Space shuttle',   pl: 'Wahadłowiec' } },
+  { name: 'orbiter',    len: 1, world: 'space', projection: 'front', frame: 'identity', model: 'space:orbiter',
+    titles: { ru: 'Спутник',              en: 'Satellite',       pl: 'Satelita' } },
+  { name: 'saucer',     len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:saucer',
+    titles: { ru: 'Летающая тарелка',     en: 'Flying saucer',   pl: 'Latający spodek' } },
+  { name: 'rover',      len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:rover',
+    titles: { ru: 'Луноход',              en: 'Moon rover',      pl: 'Łazik księżycowy' } },
+  { name: 'station',    len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:station',
+    titles: { ru: 'Космическая станция',  en: 'Space station',   pl: 'Stacja kosmiczna' } },
+  { name: 'spacewhale', len: 1, world: 'space', projection: 'side',  frame: 'identity', model: 'space:spacewhale',
+    titles: { ru: 'Космический кит',      en: 'Space whale',     pl: 'Kosmiczny wieloryb' } },
+  { name: 'astrobot',   len: 1, world: 'space', projection: 'front', frame: 'identity', model: 'space:astrobot',
+    titles: { ru: 'Робот-космонавт',      en: 'Astronaut robot', pl: 'Robot astronauta' } }
 ];
 
 // Имя файла листа: русский лежит по старому адресу, остальные рядом с ним.
@@ -567,7 +591,7 @@ const INNER_FINS = (() => {
   } catch (e) { return {}; }
 })();
 
-function buildSvg(fish, lang) {
+function buildSvg(fish, lang, paint) {
   const st = fish.sheetTransform;
   const X = (z) => (st.ox + st.scale * z).toFixed(2);
   const Y = (y) => (st.oy - st.scale * y).toFixed(2);
@@ -584,22 +608,32 @@ function buildSvg(fish, lang) {
     const pos = SHEET.markerPositions[corner];
     parts.push('  ' + markerSvg(fish.markers[corner], pos[0], pos[1]));
   }
-  parts.push(
-    `  <path d="${d}" fill="#fff" stroke="${STROKE_COLOR}" stroke-width="${STROKE}" stroke-linejoin="round"/>`
-  );
   const inner = (INNER_FINS[fish.name] || []).map((line) =>
     line.map((p, i) => `${i ? 'L' : 'M'}${X(p[0])} ${Y(p[1])}`).join(' '));
 
-  for (const line of finLines(pts).concat(inner)) {
+  // На листе корабля белыми остаются те же участки, на которые ляжет
+  // текстура. Детали с постоянным материалом серые, включая иллюминаторы.
+  if (paint) {
+    const zones = paint.map((line) =>
+      line.map((p, i) => `${i ? 'L' : 'M'}${X(p[0])} ${Y(p[1])}`).join(' ') + ' Z').join(' ');
+    parts.push(
+      `  <path d="${d}" fill="#e6e9ed"/>`,
+      `  <path d="${zones}" fill="#fff" fill-rule="evenodd" stroke="#abb4bf" stroke-width="0.55" stroke-linejoin="round"/>`
+    );
+  }
+  parts.push(
+    `  <path d="${d}" fill="${paint ? 'none' : '#fff'}" stroke="${STROKE_COLOR}" stroke-width="${STROKE}" stroke-linejoin="round"/>`
+  );
+  for (const line of paint ? [] : finLines(pts).concat(inner)) {
     parts.push(`  <path d="${line}" fill="none" stroke="${FIN.color}" stroke-width="${FIN.width}" ` +
                `stroke-dasharray="${FIN.dash}" stroke-linecap="round" stroke-linejoin="round"/>`);
   }
-  parts.push(
-    // Глаз на листе не печатаем: ребёнок рисует свой, где захочет. Координата
-    // всё равно считается и лежит в манифесте — вернуть подсказку легко.
-    `  <text x="${SHEET.w / 2}" y="197" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="7" font-weight="600" fill="#444">${fish.titles[lang]}</text>`,
-    '</svg>'
-  );
+  // Глаз рыбы на листе не печатаем: ребёнок рисует свой, где захочет.
+  parts.push(`  <text x="${SHEET.w / 2}" y="${paint ? 184 : 197}" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="7" font-weight="600" fill="#444">${fish.titles[lang]}</text>`);
+  if (paint) {
+    parts.push(`  <text x="${SHEET.w / 2}" y="196" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="4.8" fill="#666">${SPACE_HINT[lang]}</text>`);
+  }
+  parts.push('</svg>');
   return parts.join('\n') + '\n';
 }
 
@@ -616,6 +650,11 @@ function main() {
   if (missing.length) {
     console.error('в contours.json нет видов: ' + missing.join(', '));
     process.exit(1);
+  }
+  for (const s of SPECIES) {
+    if (!s.hidden && s.model?.startsWith('space:') && !contours[s.name].paint?.length) {
+      throw new Error('В контурах ' + s.name + ' нет участков для раскрашивания.');
+    }
   }
 
   const picked = pickCodes(SPECIES.length * 4);
@@ -634,6 +673,7 @@ function main() {
       title: s.titles.ru,
       titles: s.titles,
       world: s.world || 'aquarium',
+      legacy: s.legacy,
       projection: s.projection || 'side',
       // frame и lengthAxis попадают в манифест только там, где заданы:
       // JSON.stringify молча выбрасывает undefined.
@@ -669,7 +709,7 @@ function main() {
 
   for (const f of fish) {
     for (const lang of LANGS) {
-      fs.writeFileSync(path.join(OUT, sheetFile(f.name, lang)), buildSvg(f, lang), 'utf8');
+      fs.writeFileSync(path.join(OUT, sheetFile(f.name, lang)), buildSvg(f, lang, contours[f.name].paint), 'utf8');
     }
   }
   fs.writeFileSync(

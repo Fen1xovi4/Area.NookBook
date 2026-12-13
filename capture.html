@@ -30,6 +30,11 @@
   body.embed { background: none; padding: 4px 14px 20px; }
   body.embed h1 { font-size: 20px; }
   body.embed .back { display: none; }
+  @media (max-width: 720px) {
+    body.space:not(.embed) { padding-top: 52px; }
+    body.space:not(.embed) h1 { font-size: 22px; }
+  }
+  body.space-preview > h1, body.space-preview > .sub { display: none; }
 
   /* Съёмка — тупиковый экран: без этой ссылки вернуться к аквариуму
      можно только кнопкой «назад» в браузере. */
@@ -86,6 +91,7 @@
       linear-gradient(180deg, #0d4a6b 0%, #04101c 100%);
   }
   .stage3d canvas { display: block; width: 100%; height: 100%; }
+  .space .stage3d { background: radial-gradient(ellipse at 50% 35%, #213b65, #0d1b32 80%); }
   .stage3d .spin3d {
     position: absolute; inset: 0; display: grid; place-content: center;
     color: var(--muted); font-size: 13px;
@@ -213,6 +219,8 @@
 <script src="/assets/fish-frame.js"></script>
 <script src="/assets/fish-glb.js"></script>
 <script src="/assets/painted-uv.js"></script>
+<script src="/assets/space/models.js"></script>
+<script src="/assets/space/extra.js"></script>
 <script src="/assets/capture.js"></script>
 <!-- ёлка: превью игрушек теми же шейдерами, что на самой ёлке -->
 <script src="/assets/xmas/sheets.js"></script>
@@ -261,6 +269,7 @@
     document.title = I18N.t(wtKey('cap.title'));
     // Игрушке размер подбирает сама ёлка — ползунок ей не нужен.
     document.getElementById('size-row').hidden = WORLD === 'xmas';
+    if (WORLD === 'space') document.body.classList.add('space');
   }
 
   // Мир решает и чем распознавать листы, поэтому манифест ждёт это обещание.
@@ -453,6 +462,13 @@
   // снять с превью то, что там было (рыбка или объёмная игрушка), и освободить текстуры
   function dropPreview() {
     if (!P3.mesh) return;
+    if (P3.space) {
+      P3.spaceScene.remove(P3.mesh);
+      P3.space.model.dispose();
+      Object.assign(P3.renderer, P3.space.previousLight);
+      P3.space = P3.mesh = null;
+      return;
+    }
     P3.scene.remove(P3.mesh);
     P3.mesh.traverse(function (o) {
       if (!o.isMesh) return;
@@ -502,7 +518,54 @@
     if (t !== old){ if (mats[0].emissiveMap === old) mats[0].emissiveMap = t; mats[0].map = t; mats[0].needsUpdate = true; if (old) old.dispose(); }
   }
 
-  function show3D(kind) {
+  // Собираем тот же корабль, что полетит в сцене. Рисунок попадает только
+  // на раскрашиваемые детали, а стекло, металл и огни сохраняют материал.
+  function showSpace(kind) {
+    dropPreview();
+    var tex = new THREE.CanvasTexture(result.boost.texCanvas);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.flipY = true;
+    var model;
+    // У старых листов glTF свой режим освещения. Вернём его при смене модели.
+    var previousLight = {
+      physicallyCorrectLights: P3.renderer.physicallyCorrectLights,
+      toneMapping: P3.renderer.toneMapping,
+      toneMappingExposure: P3.renderer.toneMappingExposure
+    };
+    try {
+      P3.spaceScene = new THREE.Scene();
+      SpaceModels.light(P3.spaceScene, P3.renderer);
+      model = SpaceModels.create(kind, tex);
+      // По нескольким ракурсам оставляем место для поворота крыльев
+      // и максимального размера на ползунке (150%).
+      var extent = 0;
+      [2.4, 7.2, 0].forEach(function (t) {
+        model.update(t);
+        SpaceModels.pose(model.root, kind, t);
+        var b = FishFrame.bounds(model.root).box;
+        extent = Math.max(extent, -b.min.x * 0.75, b.max.x * 0.75, -b.min.y, b.max.y);
+      });
+      var h = extent * 1.72, w = h * 4 / 3;
+      P3.spaceCamera = new THREE.OrthographicCamera(-w, w, h, -h, 0.1, 10);
+      P3.spaceCamera.position.z = 4;
+      P3.space = { kind: kind, model: model, texture: tex, previousLight: previousLight };
+      P3.mesh = new THREE.Group();
+      P3.mesh.add(model.root);
+      P3.spaceScene.add(P3.mesh);
+      applySize();
+      startLoop();
+    } catch (e) {
+      if (model) model.dispose(); else tex.dispose();
+      Object.assign(P3.renderer, previousLight);
+      P3.space = P3.mesh = null;
+      document.getElementById('stage3d').style.display = 'none';
+      var flat = document.getElementById('p-img');
+      flat.hidden = false; flat.src = result.preview;
+      console.warn('Не удалось показать модель ' + kind, e);
+    }
+  }
+
+  function show3D(kind, info) {
     var flat = document.getElementById('p-img');
     flat.classList.remove('ball', 'garland');
     stopBallSwing();
@@ -522,6 +585,10 @@
     // после шара или гирлянды сцена была скрыта
     document.getElementById('stage3d').style.display = '';
     flat.hidden = true;
+    if (info && info.model && info.model.indexOf('space:') === 0) {
+      spin.style.display = 'none';
+      return showSpace(kind);
+    }
     fishGeo(kind, function (geo) {
       if (result !== r0) return;      // пока грузилось, сфотографировали другое
       if (!geo) {
@@ -569,13 +636,20 @@
       var box = document.getElementById('stage3d');
       if (!box.offsetParent) return;   // экран превью скрыт
       var w = box.clientWidth, h = box.clientHeight;
-      var el = P3.renderer.domElement;
-      if (el.clientWidth !== w || el.clientHeight !== h) {
+      // Размер элемента задаёт CSS, а размеры буфера — сам рендерер.
+      if (P3.width !== w || P3.height !== h) {
+        P3.width = w; P3.height = h;
         P3.renderer.setSize(w, h, false);
         P3.camera.aspect = w / h;
         P3.camera.updateProjectionMatrix();
       }
       var t = (now - t0) / 1000;
+      if (P3.space) {
+        P3.space.model.update(t);
+        SpaceModels.pose(P3.space.model.root, P3.space.kind, t);
+        P3.renderer.render(P3.spaceScene, P3.spaceCamera);
+        return;
+      }
       FishGLB.uTime.value = t;
       if (P3.mesh && P3.mesh.userData.orn) {      // игрушка висит и качается, как на ёлке
         P3.mesh.rotation.y = Math.sin(t * 0.55) * 0.5;
@@ -600,12 +674,17 @@
   }
 
   function show(id) {
+    if (WORLD === 'space') document.body.classList.toggle('space-preview', id === 's-preview');
+    if (P3.space && id !== 's-preview') {
+      cancelAnimationFrame(P3.raf);
+      dropPreview();
+    }
     document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('on'); });
     document.getElementById(id).classList.add('on');
   }
 
   Promise.all([
-    fetch('/assets/coloring/manifest.json').then(function (r) { return r.json(); }),
+    fetch('/assets/coloring/manifest.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }),
     fetch('/assets/xmas/manifest.json').then(function (r) { return r.json(); }).catch(function () { return null; }),
     worldReady
   ])
@@ -654,8 +733,8 @@
       }
       if (pending && isOrnament(r.kind)) throw new Error(I18N.t('xcap.err.needfish'));
       result = r;
-      document.getElementById('p-name').textContent =
-        I18N.t('cap.itis', { name: (r.titles && (r.titles[I18N.lang] || r.titles.ru)) || r.title });
+      var name = (r.titles && (r.titles[I18N.lang] || r.titles.ru)) || r.title;
+      document.getElementById('p-name').textContent = WORLD === 'space' ? name : I18N.t('cap.itis', { name: name });
       // ползунок стартует с авто-положения: бледный рисунок уже подкручен
       document.getElementById('boost').value = Math.round(r.boost.auto * 100);
       document.getElementById('boost-row').hidden = false;
@@ -663,7 +742,7 @@
       document.getElementById('size').value = 100;
       if (WORLD === 'xmas') labelXmas(r.kind);
       show('s-preview');
-      show3D(r.kind);
+      show3D(r.kind, info);
       return r;
     }).catch(function (err) {
       // catch, а не второй аргумент then: ошибка «лист из другого мира»
@@ -747,7 +826,8 @@
       else showBall();
       return;
     }
-    if (P3.mesh && P3.mesh.material.map) P3.mesh.material.map.needsUpdate = true;
+    if (P3.space) P3.space.texture.needsUpdate = true;
+    else if (P3.mesh && P3.mesh.material && P3.mesh.material.map) P3.mesh.material.map.needsUpdate = true;
     var flat = document.getElementById('p-img');
     if (!flat.hidden) flat.src = result.boost.pvCanvas.toDataURL('image/png');
   }

@@ -10,10 +10,22 @@
 `meta.json` (`world: aquarium|space|xmas`; нет поля = аквариум — все старые):
 
 - **aquarium** — `demos/realistic-tank.html` (живой прод-код, трогаем минимально);
-- **space** — `demos/space.html`: ракеты и корабли летают в космосе; фон —
+- **space** — `demos/space.html`: модели летают по орбитам в кадре; фон —
   картинка (`assets/backgrounds/space-*.jpg`, выбор в админке), без неё —
-  процедурная планета со звёздами; есть «готовые корабли» из набора;
-  листы ракет — side, спутника — top;
+  процедурная планета со звёздами; есть «готовые модели» из набора.
+  Витрина без создания мира: `/demos/space.html?preview`.
+  Восемь моделей (nova, shuttle, orbiter, saucer, rover, station, spacewhale,
+  astrobot) **строятся кодом** в `assets/space/models.js` + `extra.js`
+  (`SpaceModels`, в манифесте `model: 'space:<имя>'`), полёт —
+  `assets/space/flight.js`, витрина — `preview.js`. Рисунок ложится только
+  на детали с материалом `paint:*`; стекло, металл и огни свои — на листе
+  они серые (контуры `paint` в `tools/contours.json`).
+  Первая серия (rocket/spaceship/satellite, glTF в `assets/models/space/`)
+  помечена `legacy: true`: её напечатанные листы распознаются и ложатся на
+  старые glTF, но в печать, PDF и меню «готовых» она не попадает, а готовые
+  записи без рисунка показываются новыми моделями (`SpaceModels.stock()`:
+  rocket→nova, spaceship→shuttle, satellite→orbiter). Строки `legacy` не удалять.
+  Проверка без сервера: `node --test tools/space.test.js`;
 - **xmas** — `demos/xmas.html`: ёлка подо льдом, игрушки приносят праздничные
   герои или рыбки. Сцена, модели и листы — из апстрима, с разрешения автора
   (в его публичном репо их нет), всё лежит в `assets/xmas/`.
@@ -33,7 +45,7 @@ worldOf() откроет их аквариумами). Их 7 строк в `SPE
 
 `pageFor()` в server.js читает meta и отдаёт страницу мира. Новые страницы
 собраны на общих модулях: `assets/world-page.js` (меню/опросы/превью),
-`assets/world-page.css`, `assets/steering.js` (движение), `assets/painted-uv.js`
+`assets/world-page.css`, `assets/painted-uv.js`
 (планарная UV по рамке листа: side/top/front — та же таблица осей, что в
 `tools/silhouettes.html`; разойдутся — рисунок ляжет на модель боком).
 Виды фильтруются по полю `world` в `assets/coloring/manifest.json` — он
@@ -125,6 +137,11 @@ ssh deploy@157.173.97.19 'cd /srv/apps/area-nookbook \
    Аквариумные рыбы — в `assets/models/pack/<name>/`; виды других миров — в
    `assets/models/space/` (НЕ в pack: на проде pack затенён
    read-only bind-mount-ом, см. «Деплой»).
+   Процедурные модели космоса вместо этого — функция-строитель в
+   `assets/space/extra.js` (`SpaceModels.register`), нос +Z, верх +Y,
+   раскрашиваемые детали — материал `paint:<цвет>`; в `SPECIES` и
+   `model-sources.json` — `model`/`url: 'space:<имя>'`, `frame: 'identity'`,
+   плюс профиль полёта в `assets/space/flight.js` и поза в `models.js`.
 2. Ориентация: если модель не «нос → +Z, спина → +Y», повернуть
    `node tools/normalize-gltf.js <файл.gltf> <градусы> [x|y|z]` (ось по умолчанию Y;
    вертикальную ракету кладут поворотом 90 вокруг X) и в данных вида
@@ -146,7 +163,7 @@ ssh deploy@157.173.97.19 'cd /srv/apps/area-nookbook \
    `window.SIL_INNER` → `tools/inner-fins.json`)
 5. `node tools/make-coloring.js` — перегенерирует SVG-листы и `assets/coloring/manifest.json`.
    После — `git diff`: старые SVG обязаны остаться байт-в-байт.
-6. Прогнать `/tools/test-capture.html` и `/tools/test-capture.html?xmas` тем же способом (`window.TEST_RESULT`) — должно быть 0 провалов
+6. Прогнать `/tools/test-capture.html` и `/tools/test-capture.html?xmas` тем же способом (`window.TEST_RESULT`) — должно быть 0 провалов; для космоса ещё `node --test tools/space.test.js`
 7. `node tools/make-pdf.js` — пересобрать PDF для кнопки «Скачать PDF» (`assets/pdf/`)
 8. Атрибуцию новых моделей — в `CREDITS.md`.
 

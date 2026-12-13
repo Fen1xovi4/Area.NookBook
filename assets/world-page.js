@@ -128,6 +128,9 @@
     q('#m-bg i').textContent = wt('menu.bg.sub');
     q('#picker-title').textContent = wt('menu.picker.title');
     q('#picker-sub').textContent = wt('menu.picker.sub');
+    document.querySelectorAll('#packgrid [data-model]').forEach(function (b) {
+      b.querySelector('.t').textContent = packTitle(specs[b.dataset.model]);
+    });
     q('#m-packback').textContent = I18N.t('menu.back');
     q('#m-bgback').textContent = I18N.t('menu.back');
     q('#m-print b').textContent = I18N.t('menu.print.title');
@@ -142,7 +145,7 @@
     q('#m-full b').textContent = I18N.t(document.fullscreenElement ? 'menu.full.exit' : 'menu.full.title');
     q('#m-full i').textContent = I18N.t('menu.full.sub');
     q('#m-home b').textContent = I18N.t('menu.home.title');
-    q('#m-home i').textContent = I18N.t('menu.home.sub');
+    q('#m-home i').textContent = wt('menu.home.sub');
     q('#m-capback').textContent = I18N.t('menu.back');
     q('#m-printback').textContent = I18N.t('menu.back');
     q('#m-fishback').textContent = I18N.t('menu.back');
@@ -387,22 +390,28 @@
   // ── «готовый обитатель»: виды манифеста со своей заводской текстурой ──────
   var packFilled = false;
 
+  function packTitle(info) {
+    return (info.titles && (info.titles[I18N.lang] || info.titles.ru)) || info.title || info.name;
+  }
+
   function fillPack() {
     if (packFilled) return;
     var grid = document.getElementById('packgrid');
-    var names = Object.keys(specs);
+    // У старых листов остаются свои модели в specs для ранее созданных записей.
+    var names = Object.keys(specs).filter(function (name) { return !specs[name].legacy; });
     if (!names.length) return;   // манифест ещё в пути — заполним при следующем открытии
     packFilled = true;
     grid.textContent = '';
+    if (opts.world === 'space') grid.classList.add('space-pack');
     names.forEach(function (name) {
       var info = specs[name];
       var b = document.createElement('button');
       b.className = 'packitem';
+      b.dataset.model = name;
       b.type = 'button';
       b.innerHTML = '<span class="ph"></span><span class="t"></span>';
       b.querySelector('.ph').textContent = I18N.t('menu.picker.drawing');
-      b.querySelector('.t').textContent =
-        (info.titles && (info.titles[I18N.lang] || info.titles.ru)) || info.title || name;
+      b.querySelector('.t').textContent = packTitle(info);
       b.onclick = function () { addPack(name, b); };
       grid.appendChild(b);
       // Миниатюры рисует общий рендерер из fish-thumbs.js; страница без него
@@ -438,12 +447,13 @@
   }
 
   function initPainted() {
-    fetch('/assets/coloring/manifest.json')
+    fetch('/assets/coloring/manifest.json', { cache: 'no-cache' })
       .then(function (r) { return r.json(); })
       .then(function (m) {
         (m.fish || []).forEach(function (f) {
           if ((f.world || 'aquarium') === opts.world) specs[f.name] = f;
         });
+        if (!hooks.openPack && !document.getElementById('menu-pack').hidden) fillPack();
       })
       .catch(function () { console.error('не загрузился манифест раскрасок'); })
       // Пока манифест не приехал, обитателей не подселяем: первый список
@@ -537,7 +547,7 @@
   }
 
   function startUpdates() {
-    if (document.hidden) return;
+    if (!opts || !Tank.id || document.hidden) return;
     if (window.EventSource) openLive(); else startPolling();
   }
 

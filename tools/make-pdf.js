@@ -15,7 +15,7 @@ const BROWSER = process.env.BROWSER_EXE || 'C:/Program Files (x86)/Microsoft/Edg
 const OUT = path.join(__dirname, '..', 'assets', 'pdf');
 const read = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/^﻿/, ''));
 
-const fish = read('assets/coloring/manifest.json').fish;
+const fish = read('assets/coloring/manifest.json').fish.filter((f) => !f.legacy);
 const sheets = { all: fish.length, xmas: read('assets/xmas/manifest.json').ornaments.length };
 fish.forEach((f) => { const w = f.world || 'aquarium'; sheets[w] = (sheets[w] || 0) + 1; });
 

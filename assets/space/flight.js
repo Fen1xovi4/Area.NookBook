@@ -1,0 +1,242 @@
+// Траектории, позы и выхлоп. Размер модели в покое равен двум единицам.
+(function () {
+  'use strict';
+  const T = THREE;
+  const profiles = {
+    nova:       { size: 1.22, pace: 0.235, climb: 1.48, jet: 0.19 },
+    shuttle:    { size: 1.42, pace: 0.185, climb: 1.18, jet: 0.105 },
+    orbiter:    { size: 1.46, pace: 0.064, climb: 0.43 },
+    saucer:     { size: 1.20, pace: 0.155, climb: 1.24 },
+    rover:      { size: 1.17, pace: 0.106, climb: 0.27 },
+    station:    { size: 1.36, pace: 0.042, climb: 0.30 },
+    spacewhale: { size: 1.53, pace: 0.147, climb: 1.16 },
+    astrobot:   { size: 0.96, pace: 0.108, climb: 0.81, jet: 0.057 }
+  };
+
+  // Все частицы одной струи рисуются одним вызовом. Ширина в пикселях
+  // зависит от расстояния до камеры и размера сопла, как у самой модели.
+  const sparks = new T.BufferGeometry();
+  const seeds = [];
+  for (let i = 0; i < 38; i++) seeds.push(i / 38, Math.sin(i * 42.37), Math.cos(i * 77.29));
+  sparks.setAttribute('position', new T.Float32BufferAttribute(seeds, 3));
+  function exhaust(socket, name, radius, time) {
+    const warm = name === 'nova';
+    const material = new T.ShaderMaterial({
+      uniforms: {
+        time, radius: { value: radius }, height: { value: 1 },
+        tint: { value: new T.Color(warm ? 0xff6816 : 0x10caff) }
+      },
+      transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+      vertexShader: `
+        uniform float time, radius, height;
+        varying float life, spark;
+        void main() {
+          life = fract(position.x + time * 1.8);
+          spark = step(0.68, position.x);
+          float d = life * (4.1 + spark * 3.7);
+          vec3 pos = radius * vec3(position.yz * (0.18 + spark * life * 1.4), -d);
+          vec4 view = modelViewMatrix * vec4(pos, 1.);
+          float pixels = length(modelViewMatrix[0].xyz) * height * projectionMatrix[1][1] / max(0.1, -view.z);
+          gl_PointSize = max(1., pixels * radius * mix(1.9 - life, 0.16, spark));
+          gl_Position = projectionMatrix * view;
+        }`,
+      fragmentShader: `
+        uniform vec3 tint;
+        varying float life, spark;
+        void main() {
+          float r = length(gl_PointCoord * 2. - 1.);
+          float glow = (1. - smoothstep(0., 1., r)) * (1. - life);
+          vec3 color = mix(tint, vec3(1.), 0.56 * glow);
+          gl_FragColor = vec4(color, glow * glow * mix(0.32, 1., spark));
+        }`
+    });
+    const jet = new T.Points(sparks, material);
+    jet.frustumCulled = false;
+    jet.onBeforeRender = renderer => { material.uniforms.height.value = renderer.domElement.height; };
+    if (name === 'astrobot') jet.rotation.x = -1.08;
+    socket.add(jet);
+    return material;
+  }
+
+  // Уже снятые первые три листа привязаны к старым glTF. Планарную
+  // развёртку готовим один раз, позы и движение берём из новой коллекции.
+  const oldModels = new Map();
+  function legacy(info, texture, done) {
+    if (!oldModels.has(info.name)) {
+      oldModels.set(info.name, new Promise(resolve => {
+        const spec = { url: info.model, length: info.length, frame: info.frame };
+        FishGLB.load([spec], () => {
+          if (!spec.gltf) return resolve(null);
+          const pivot = new T.Group();
+          pivot.scale.setScalar(spec.info.scale);
+          pivot.quaternion.copy(spec.info.quat);
+          pivot.add(spec.gltf.scene);
+          const root = new T.Group();
+          root.add(pivot);
+          root.traverse(o => {
+            if (o.isMesh && !o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+          });
+          PaintedUV.applyPlanar(root, info.projection);
+          resolve(root);
+        });
+      }));
+    }
+    oldModels.get(info.name).then(template => {
+      if (!template) {
+        oldModels.delete(info.name);
+        texture.dispose();
+        return done(null);
+      }
+      const root = template.clone(true);
+      const paint = new T.MeshStandardMaterial({ map: texture, roughness: 0.58, side: T.DoubleSide });
+      root.traverse(o => { if (o.isMesh) o.material = paint; });
+      done({ root, parts: {}, update() {}, dispose() { paint.dispose(); texture.dispose(); } });
+    });
+  }
+
+  const target = new T.Vector3(), ahead = new T.Vector3();
+  class Ship {
+    constructor(model, kind, size, legacySheet) {
+      this.model = model;
+      this.root = model.root;
+      this.kind = kind;
+      this.profile = profiles[kind];
+      this.scale = (legacySheet ? 1 : this.profile.size) * (size || 1);
+      this.phase = Math.random() * Math.PI * 2;
+      this.rate = this.profile.pace * (0.88 + Math.random() * 0.24);
+      this.direction = Math.random() < 0.5 ? -1 : 1;
+      this.legacySheet = legacySheet;
+      this.offset = new T.Vector2();
+      this.screen = new T.Vector2();
+      this.time = { value: 0 };
+      this.jets = [model.parts.jet1, model.parts.jet2].filter(Boolean)
+        .map(socket => exhaust(socket, kind, this.profile.jet, this.time));
+    }
+
+    // Эллипсы разной глубины; петля разворота проходит внутри кадра.
+    point(u, camera, out) {
+      const phase = this.phase;
+      // На телефоне сокращаем также глубину, иначе почти весь полёт
+      // зритель будет видеть корабль с носа или со стороны двигателей.
+      const depth = 3.65 * Math.min(1, camera.aspect * camera.aspect);
+      const z = -0.5 + depth * Math.cos(u) + 1.58 * Math.cos(phase);
+      const half = (camera.position.z - z) / camera.projectionMatrix.elements[5];
+      const radius = Math.max(0.55, 5.2 * camera.aspect - this.scale * 1.1);
+      const band = this.kind === 'rover' ? -0.53 : 0.38 * Math.sin(phase);
+      const climb = this.profile.climb * Math.sin(u * 1.87 + phase);
+      const height = band * half + climb * Math.min(1, half / 4.5);
+      return out.set(this.direction * radius * Math.sin(u), camera.position.y + height, z);
+    }
+
+    // При добавлении стараемся не перекрыть уже видимые рисунки.
+    launch(camera, others, t) {
+      this.offset.set(0, 0);
+      let best = -Infinity;
+      for (let i = 0; i < 10; i++) {
+        const u = (Math.random() - 0.5) * 2.45;
+        this.point(u, camera, target).project(camera);
+        let score = 2;
+        for (const other of others) {
+          ahead.copy(other.root.position).project(camera);
+          score = Math.min(score, Math.hypot((target.x - ahead.x) * camera.aspect, target.y - ahead.y));
+        }
+        if (score > best) { best = score; this.start = u - t * this.rate; }
+      }
+      this.fly(t, camera);
+    }
+
+    fly(t, camera) {
+      const u = this.start + t * this.rate;
+      const obj = this.root, kind = this.kind;
+      this.point(u, camera, obj.position);
+      const wave = Math.sin(t * 0.71 + this.phase);
+      if (kind === 'nova' || kind === 'shuttle' || kind === 'spacewhale' || kind === 'rover') {
+        this.point(u + 0.018, camera, ahead);
+        ahead.sub(obj.position);
+        const side = ahead.x / Math.max(0.001, ahead.length());
+        if (kind === 'rover') ahead.y *= 0.1;
+        obj.lookAt(ahead.add(obj.position));
+        // На вираже показываем верх крыльев, где находится раскраска.
+        const bank = kind === 'shuttle' ? 0.89 : kind === 'nova' ? 0.21 : 0;
+        obj.rotateZ(side * (bank + wave * 0.13));
+        if (kind === 'rover') obj.rotateX(0.19);
+        if (kind === 'spacewhale') obj.rotateX(0.095 * Math.sin(t * 2.4 + this.phase));
+      } else {
+        // Спутник и робот редко отворачиваются от зрителя.
+        obj.lookAt(camera.position);
+        if (kind === 'orbiter' && this.legacySheet) obj.rotateX(1.17);
+        else obj.rotateX(kind === 'saucer' ? 0.33 : 0.11);
+        obj.rotateY((kind === 'station' ? 0.81 : 0) + wave * 0.42);
+        obj.rotateZ(0.19 * Math.cos(t * 0.52 + this.phase));
+      }
+      this.animate(t);
+    }
+
+    animate(t) {
+      this.time.value = t + this.phase;
+      this.model.update(this.time.value);
+    }
+
+    dispose() {
+      this.jets.forEach(m => m.dispose());
+      this.model.dispose();
+    }
+  }
+
+  // Две орбиты могут пересекаться на экране даже на разной глубине.
+  // Мягко разводим силуэты в плоскости экрана, затем отпускаем их обратно.
+  function update(ships, camera, t, dt) {
+    if (!ships.length) return;
+    const aspect = camera.aspect;
+    const density = Math.min(1, aspect + 0.27, Math.sqrt(7.5 * aspect / ships.length));
+    const falloff = Math.exp(-1.25 * dt), push = 0.5 * (1 - Math.exp(-12 * dt));
+    for (const ship of ships) {
+      ship.fly(t, camera);
+      ship.root.scale.setScalar(ship.scale * density);
+      const p = ship.root.position;
+      ship.half = (camera.position.z - p.z) / camera.projectionMatrix.elements[5];
+      ship.radius = ship.root.scale.x / ship.half;
+      ship.screen.set(p.x, p.y - camera.position.y).divideScalar(ship.half);
+      ship.screen.add(ship.offset.multiplyScalar(falloff));
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < ships.length; i++) {
+        const a = ships[i];
+        for (let j = 0; j < i; j++) {
+          const b = ships[j], min = a.radius + b.radius;
+          const dx = a.screen.x - b.screen.x, dy = a.screen.y - b.screen.y;
+          const d = Math.hypot(dx, dy);
+          if (d >= min || !d) continue;
+          const k = push * (min - d) / d;
+          a.screen.x += dx * k; a.screen.y += dy * k;
+          b.screen.x -= dx * k; b.screen.y -= dy * k;
+        }
+      }
+      for (const ship of ships) {
+        const x = Math.max(0, aspect - ship.radius), y = Math.max(0, 1 - ship.radius);
+        ship.screen.x = T.MathUtils.clamp(ship.screen.x, -x, x);
+        ship.screen.y = T.MathUtils.clamp(ship.screen.y, -y, y);
+      }
+    }
+    for (const ship of ships) {
+      const p = ship.root.position;
+      const x = ship.screen.x * ship.half, y = ship.screen.y * ship.half + camera.position.y;
+      ship.offset.set(x - p.x, y - p.y).divideScalar(ship.half);
+      p.set(x, y, p.z);
+    }
+  }
+
+  function create(info, texture, size, done) {
+    if (texture) {
+      texture.encoding = T.sRGBEncoding;
+      texture.flipY = true;
+    }
+    const kind = SpaceModels.stock(info.name);
+    if (info.legacy && texture) {
+      legacy(info, texture, model => done(model && new Ship(model, kind, size, true)));
+    } else {
+      done(new Ship(SpaceModels.create(kind, texture), kind, size, false));
+    }
+  }
+  window.SpaceFlight = { create, update };
+})();

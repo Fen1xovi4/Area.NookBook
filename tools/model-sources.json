@@ -13,5 +13,13 @@
   { "name": "discus1",                "title": "Дискус",            "url": "/assets/models/pack/discus1/discus1.gltf",                               "projection": "side", "world": "aquarium" },
   { "name": "rocket",                 "title": "Ракета",            "url": "/assets/models/space/rocket/rocket.gltf",                                "projection": "side", "world": "space", "frame": "identity" },
   { "name": "spaceship",              "title": "Космический корабль", "url": "/assets/models/space/spaceship/spaceship.gltf",                        "projection": "side", "world": "space", "frame": "identity" },
-  { "name": "satellite",              "title": "Спутник",           "url": "/assets/models/space/satellite/satellite.gltf",                          "projection": "top",  "world": "space", "frame": "identity" }
+  { "name": "satellite",              "title": "Спутник",           "url": "/assets/models/space/satellite/satellite.gltf",                          "projection": "top",  "world": "space", "frame": "identity" },
+  { "name": "nova",       "title": "Ракета",              "url": "space:nova",       "projection": "side",  "world": "space", "frame": "identity" },
+  { "name": "shuttle",    "title": "Космический шаттл",   "url": "space:shuttle",    "projection": "top",   "world": "space", "frame": "identity" },
+  { "name": "orbiter",    "title": "Спутник",             "url": "space:orbiter",    "projection": "front", "world": "space", "frame": "identity" },
+  { "name": "saucer",     "title": "Летающая тарелка",    "url": "space:saucer",     "projection": "side",  "world": "space", "frame": "identity" },
+  { "name": "rover",      "title": "Луноход",             "url": "space:rover",      "projection": "side",  "world": "space", "frame": "identity" },
+  { "name": "station",    "title": "Космическая станция", "url": "space:station",    "projection": "side",  "world": "space", "frame": "identity" },
+  { "name": "spacewhale", "title": "Космический кит",     "url": "space:spacewhale", "projection": "side",  "world": "space", "frame": "identity" },
+  { "name": "astrobot",   "title": "Робот-космонавт",     "url": "space:astrobot",   "projection": "front", "world": "space", "frame": "identity" }
 ]

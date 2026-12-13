@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Силуэты покупных рыб</title>
+<title>Силуэты для раскрасок</title>
 <style>
   body { margin: 0; padding: 24px; background: #0b1a26; color: #eaf6ff;
          font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
@@ -19,7 +19,7 @@
 </style>
 </head>
 <body>
-<h1>Силуэты покупных рыб</h1>
+<h1>Силуэты для раскрасок</h1>
 <p class="sub" id="status">Загрузка…</p>
 <p><button id="save" disabled>Скачать contours.json</button>
 <span class="sub">→ положить в tools/ и запустить <code>node tools/make-coloring.js</code></span></p>
@@ -29,6 +29,9 @@
 <script src="../vendor/GLTFLoader.js"></script>
 <script src="../vendor/DRACOLoader.js"></script>
 <script src="../assets/fish-frame.js"></script>
+<script src="../assets/painted-uv.js"></script>
+<script src="../assets/space/models.js"></script>
+<script src="../assets/space/extra.js"></script>
 <script>
 (function () {
   'use strict';
@@ -120,7 +123,7 @@
         if (v[a1] < box.minY) box.minY = v[a1];
         if (v[a1] > box.maxY) box.maxY = v[a1];
       }
-      tris.push(pts);
+      tris.push({ points: pts, paint: /^paint:/.test(o.material.name) });
     });
 
     return { tris: tris, box: box, skel: skel };
@@ -136,7 +139,8 @@
     function py(y) { return PAD + (box.maxY - y) * scale; }
 
     ctx.fillStyle = '#000';
-    tris.forEach(function (pts) {
+    tris.forEach(function (mesh) {
+      var pts = mesh.points;
       // Правило nonzero гасит совпадающие треугольники противоположного
       // обхода (у плоских плавников перед и зад лежат друг на друге),
       // поэтому приводим все к одному направлению по знаку площади.
@@ -285,13 +289,14 @@
     minLenPart: 0.06  // короче этой доли длины тела не рисуем
   };
 
-  function depthMap(tris, box, scale) {
+  function depthMap(tris, box, scale, paint) {
     var depth = new Float32Array(SIZE * SIZE);
     depth.fill(-Infinity);
     function px(z) { return PAD + (z - box.minZ) * scale; }
     function py(y) { return PAD + (box.maxY - y) * scale; }
 
-    tris.forEach(function (pts) {
+    tris.forEach(function (mesh) {
+      var pts = mesh.points;
       for (var i = 0; i + 8 < pts.length; i += 9) {
         var ax = px(pts[i]), ay = py(pts[i + 1]), av = pts[i + 2];
         var bx = px(pts[i + 3]), by = py(pts[i + 4]), bv = pts[i + 5];
@@ -310,12 +315,47 @@
             if (l1 < 0 || l2 < 0 || l3 < 0) continue;
             var v = l1 * av + l2 * bv + l3 * cv;
             var k = y * SIZE + x;
-            if (v > depth[k]) depth[k] = v;
+            if (v > depth[k]) {
+              depth[k] = v;
+              if (paint) paint[k] = mesh.paint ? 1 : 0;
+            }
           }
         }
       }
     });
     return depth;
+  }
+
+  // У кораблей рисунок ложится только на часть деталей. Обходим границы
+  // этих участков в карте видимых материалов, включая «дырки» иллюминаторов.
+  // Кольца попадут в SVG одним путём с правилом evenodd.
+  function paintRegions(mask) {
+    var edges = new Map(), paths = [];
+    // У клеток, соприкасающихся углами, две исходящие стороны.
+    function edge(from, to) {
+      if (!edges.has(from)) edges.set(from, []);
+      edges.get(from).push(to);
+    }
+    mask = morph(mask, 2, 2);    // не печатать тонкие швы между деталями
+    for (var i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      if (!mask[i - SIZE]) edge(i, i + 1);
+      if (!mask[i + 1]) edge(i + 1, i + SIZE + 1);
+      if (!mask[i + SIZE]) edge(i + SIZE + 1, i + SIZE);
+      if (!mask[i - 1]) edge(i + SIZE, i);
+    }
+    edges.forEach(function (_, start) {
+      var p = start, path = [];
+      while (edges.get(p).length) {
+        path.push([p % SIZE, Math.floor(p / SIZE)]);
+        p = edges.get(p).pop();
+      }
+      if (p === start && path.length > 40) {
+        var ring = rdp(chaikin(rdp(path, 1.6), 1), 1);
+        if (ring.length >= 3) paths.push(ring);
+      }
+    });
+    return paths;
   }
 
   // Пиксели, где глубина прыгает, — край плавника, лежащего поверх тела.
@@ -426,8 +466,9 @@
       ];
     };
     var spanX = pr.box.maxX - pr.box.minX;
-    var depth = depthMap(pr.tris, pr.box, r.scale);
-    var inner = arcs(stepMask(depth, comp.mask, spanX * INNER.stepPart))
+    var paint = spec.url.startsWith('space:') ? new Uint8Array(SIZE * SIZE) : null;
+    var depth = depthMap(pr.tris, pr.box, r.scale, paint);
+    var inner = paint ? [] : arcs(stepMask(depth, comp.mask, spanX * INNER.stepPart))
       .map(function (path) { return rdp(path, 2.5).map(toModel); })
       .filter(function (line) {
         var len = 0;
@@ -440,6 +481,7 @@
     return {
       contour: contour,
       inner: inner,
+      paint: paint ? paintRegions(paint).map(function (path) { return path.map(toModel); }) : undefined,
       bbox: { z: [-0.5, 0.5], y: [+(-spanY * k / 2).toFixed(4), +(spanY * k / 2).toFixed(4)] },
       aspect: +(spanY / spanZ).toFixed(3),
       points: contour.length,
@@ -467,6 +509,17 @@
     ctx.closePath();
     ctx.fillStyle = '#eef4f8'; ctx.fill();
     ctx.strokeStyle = '#111'; ctx.lineWidth = 1.6; ctx.stroke();
+    // У кораблей белым выделены участки для раскрашивания.
+    if (res.paint) {
+      ctx.beginPath();
+      res.paint.forEach(function (line) {
+        ctx.moveTo(X(line[0][0]), Y(line[0][1]));
+        line.forEach(function (p) { ctx.lineTo(X(p[0]), Y(p[1])); });
+        ctx.closePath();
+      });
+      ctx.fillStyle = '#fff'; ctx.fill('evenodd');
+      ctx.strokeStyle = '#8598aa'; ctx.lineWidth = 0.6; ctx.stroke();
+    }
     // плавники поверх тела — пунктиром, как они лягут на лист
     ctx.strokeStyle = '#3aa0e0'; ctx.lineWidth = 1.2;
     ctx.setLineDash([3, 2]);
@@ -480,8 +533,10 @@
     ctx.setLineDash([]);
 
     // нос — отметка, чтобы сразу видеть, куда рыба смотрит
-    ctx.fillStyle = '#e0483a';
-    ctx.beginPath(); ctx.arc(X(0.5), Y(0), 4, 0, 6.3); ctx.fill();
+    if (!res.paint) {
+      ctx.fillStyle = '#e0483a';
+      ctx.beginPath(); ctx.arc(X(0.5), Y(0), 4, 0, 6.3); ctx.fill();
+    }
     cell.appendChild(c);
   }
 
@@ -496,6 +551,12 @@
 
   var results = {};
   window.SIL = results;
+
+  function loadModel(spec, done, failed) {
+    if (!spec.url.startsWith('space:')) return loader.load(spec.url, done, undefined, failed);
+    try { done({ scene: SpaceModels.create(spec.name).root }); }
+    catch (err) { failed(err); }
+  }
 
   // Список видов с листами — свой файл, а не /api/pack: с появлением миров
   // модели живут не только в паке, а проекция и frame — знание пайплайна,
@@ -528,7 +589,7 @@
       }
       var m = list[i++];
       status.textContent = 'Обработка ' + i + '/' + list.length + ': ' + m.title;
-      loader.load(m.url, function (gltf) {
+      loadModel(m, function (gltf) {
         var cell = document.createElement('div');
         cell.className = 'cell';
         var res = null;
@@ -538,7 +599,8 @@
           draw(cell, res);
           var b = document.createElement('b'); b.textContent = m.title;
           var s = document.createElement('i');
-          s.textContent = 'точек ' + res.points + ' · плавников ' + (res.inner || []).length +
+          s.textContent = 'точек ' + res.points +
+                          (res.paint ? ' · контуров краски ' + res.paint.length : ' · плавников ' + res.inner.length) +
                           ' · заполнение ' + res.fill + ' · h/l ' + res.aspect;
           cell.appendChild(b); cell.appendChild(s);
         } else {
@@ -548,7 +610,7 @@
         }
         grid.appendChild(cell);
         setTimeout(next, 0);
-      }, undefined, function (err) {
+      }, function (err) {
         console.error('не загрузилась ' + m.name, err);
         setTimeout(next, 0);
       });

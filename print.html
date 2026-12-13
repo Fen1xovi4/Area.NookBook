@@ -160,6 +160,7 @@ var PARAMS = new URLSearchParams(location.search);
 if (PARAMS.get('lang')) I18N.set(PARAMS.get('lang'));
 var PDF = PARAMS.has('pdf');
 if (WORLD && WORLD !== 'aquarium') {
+  if (WORLD === 'space') document.querySelector('[data-t="print.home"]').setAttribute('data-t', 'print.home.space');
   document.querySelector('[data-t="print.note2"]').setAttribute('data-t', 'print.note2.world');
   I18N.apply(document);
 }
@@ -188,7 +189,7 @@ function grpOf(f) {
   return f.shape === 'ball' ? (f.ribs ? 'ribs' : 'balls') : f.shape === 'model' ? 'models' : 'garland';
 }
 
-fetch(XMAS ? '/assets/xmas/manifest.json' : '/assets/coloring/manifest.json')
+fetch(XMAS ? '/assets/xmas/manifest.json' : '/assets/coloring/manifest.json', { cache: 'no-cache' })
   .then(function (r) { return r.json(); })
   .then(function (m) {
     var list = document.getElementById('list');
@@ -198,7 +199,7 @@ fetch(XMAS ? '/assets/xmas/manifest.json' : '/assets/coloring/manifest.json')
     setPdf();
     var lastGrp = null;
     var fish = XMAS ? m.ornaments : m.fish.filter(function (f) {
-      return !WORLD || (f.world || 'aquarium') === WORLD;
+      return !f.legacy && (!WORLD || (f.world || 'aquarium') === WORLD);
     });
     // ?one=<вид> — единственный лист, тоже для tools/make-pdf.js
     var one = PARAMS.get('one');

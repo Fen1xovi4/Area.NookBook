@@ -83,9 +83,9 @@
     padding: 14px 18px;
     margin-bottom: 24px;
   }
-  .settings[hidden] { display: none; }   /* display:flex иначе перебивает hidden */
   /* Блок с сеткой: подпись отдельной строкой сверху, как над набором рыбок. */
   .settings.block { display: block; }
+  .settings[hidden] { display: none; }   /* у других миров нет настроек ёлки */
   .settings.block .label { display: block; margin: 0 0 12px; }
   .settings .label { color: var(--muted); font-size: 13px; margin-right: 4px; }
   .settings button[aria-pressed="true"] {
@@ -279,6 +279,9 @@
 <script src="/vendor/three.min.js"></script>
 <script src="/vendor/GLTFLoader.js"></script>
 <script src="/assets/fish-frame.js"></script>
+<script src="/assets/painted-uv.js"></script>
+<script src="/assets/space/models.js"></script>
+<script src="/assets/space/extra.js"></script>
 <script src="/assets/fish-thumbs.js"></script>
 <!-- ёлка: в карточке готовая игрушка, а не вырезанный рисунок -->
 <script src="/assets/xmas/bake.js"></script>
@@ -331,7 +334,11 @@
   // Ёлка (meta.world 'xmas'): те же экраны, слова про игрушки — ключи с приставкой x (xadm.*)
   var XMAS = false;
   var XADM = ['adm.fish.count', 'adm.fish.del.title', 'adm.fish.del.painted', 'adm.empty', 'adm.empty.sub', 'adm.clear', 'adm.clear.title', 'adm.clear.text'];
-  function T(k, v) { return I18N.t(XMAS && XADM.indexOf(k) >= 0 ? 'x' + k : k, v); }
+  function adminKey(k) {
+    if (meta.world === 'space' && I18N.t(k + '.space') !== k + '.space') return k + '.space';
+    return XMAS && XADM.indexOf(k) >= 0 ? 'x' + k : k;
+  }
+  function T(k, v) { return I18N.t(adminKey(k), v); }
   function relabelXmas() {
     document.body.classList.add('xmas');
     document.querySelectorAll('[data-t]').forEach(function (el) {
@@ -367,14 +374,14 @@
     .then(function (m) {
       if (!m) return;
       meta = m;
-      // Подпись секции — под мир: меняем сам data-t, чтобы смена языка
-      // продолжала переводить её правильно.
+      // Меняем сами data-t, чтобы при переключении языка оставался тот же мир.
       if (m.world === 'space') {
-        var bgLabel = document.querySelector('[data-t="adm.bg"]');
-        if (bgLabel) {
-          bgLabel.setAttribute('data-t', 'adm.bg.' + m.world);
-          bgLabel.textContent = I18N.t('adm.bg.' + m.world);
-        }
+        document.querySelector('[data-t="adm.print"]').href = '/print.html?world=space';
+        document.querySelector('#empty .big').textContent = '🚀';
+        document.querySelectorAll('[data-t]').forEach(function (el) {
+          el.setAttribute('data-t', adminKey(el.getAttribute('data-t')));
+        });
+        I18N.apply(document);
       }
       if (m.world === 'xmas' && !XMAS) { XMAS = true; relabelXmas(); refresh(); }
       renderMeta();
@@ -590,14 +597,22 @@
   // Код аквариума и ссылку на него показывает меню самого аквариума —
   // делиться удобнее оттуда, где аквариум перед глазами.
 
+  function stockName(name) {
+    // У старых готовых кораблей обновляется модель. Скан старого листа
+    // по-прежнему соответствует исходному силуэту.
+    return window.SpaceModels && manifestModels[name] && manifestModels[name].legacy
+      ? SpaceModels.stock(name) : name;
+  }
+
   function paintCardThumbs() {
     var slots = document.querySelectorAll('#grid [data-thumb]');
     if (!slots.length) return;
-    FishThumbs.withPack(function (idx) {
+    function render(idx) {
       slots.forEach(function (slot) {
         // Аквариумные готовые — из пака; корабли космоса в паке не живут,
         // их модель знает манифест раскрасок.
-        var model = idx[slot.dataset.thumb] || manifestModels[slot.dataset.thumb];
+        var name = stockName(slot.dataset.thumb);
+        var model = idx[name] || manifestModels[name];
         if (!model) return;
         FishThumbs.get(model, function (url) {
           if (!url || !slot.parentNode) return;
@@ -607,28 +622,46 @@
           slot.parentNode.replaceChild(img, slot);
         });
       });
-    });
+    }
+    if (meta.world === 'space') render({});
+    else FishThumbs.withPack(render);
   }
 
   var titles = {};          // вид → название на трёх языках, из манифеста раскрасок
   var manifestModels = {};  // вид → {name, url} для миниатюр неаквариумных готовых
   var ORN = {};             // ёлка: вид листа → запись манифеста ёлки
   Promise.all([
-    fetch('/assets/coloring/manifest.json').then(function (r) { return r.json(); }).catch(function () { return { fish: [] }; }),
+    fetch('/assets/coloring/manifest.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).catch(function () { return { fish: [] }; }),
     fetch('/assets/xmas/manifest.json').then(function (r) { return r.json(); }).catch(function () { return {}; })
   ]).then(function (all) {
     all[0].fish.forEach(function (f) {
       titles[f.name] = f.titles || { ru: f.title };
-      if (f.model) manifestModels[f.name] = { name: f.name, url: f.model };
+      if (f.model) manifestModels[f.name] = { name: f.name, url: f.model, legacy: f.legacy };
     });
-    (all[1].ornaments || []).forEach(function (o) { ORN[o.name] = o; titles[o.name] = o.titles; });
+    ((all[1] && all[1].ornaments) || []).forEach(function (o) { ORN[o.name] = o; titles[o.name] = o.titles; });
     refresh();
-    // карточки, появившиеся до манифеста ёлки, — тоже готовой игрушкой
+    // У карточек, появившихся до загрузки манифестов, тоже обновляем превью.
     Object.keys(cardById).forEach(function (id) {
       var c = cardById[id];
-      if (c._item) ornThumb(c.querySelector('img'), c._item, c);
+      if (c._item) drawingThumb(c, c._item);
     });
   });
+
+  function drawingThumb(card, item) {
+    var img = card.querySelector('img');
+    if (!img || item.type === 'pack') return;
+    var model = manifestModels[item.kind];
+    if (!model || model.url.indexOf('space:') !== 0) return ornThumb(img, item, card);
+    if (card._space) return;
+    card._space = true;
+    // Ждём обычную ленивую загрузку рисунка. Без WebGL он и останется в карточке.
+    function draw() {
+      if (!img.naturalWidth) return;
+      FishThumbs.painted(model, img, function (url) { if (url) img.src = url; });
+    }
+    if (img.complete) draw();
+    else img.addEventListener('load', draw, { once: true });
+  }
 
   // Ёлка: вместо вырезанного рисунка — игрушка, как она висит: стеклянный шар
   // (bake.js), гирлянда горящими лампочками (garland.js), объёмная игрушка
@@ -684,7 +717,7 @@
   }
 
   function fishName(item) {
-    var kind = item.type === 'pack' ? item.model : item.kind;
+    var kind = item.type === 'pack' ? stockName(item.model) : item.kind;
     var t = titles[kind];
     if (t) return t[I18N.lang] || t.ru;
     // Вида нет в раскрасках — остаётся то, с чем рыбку записали.
@@ -743,14 +776,15 @@
   var cardById = {};
 
   function refresh() {
-    if (ONLY === 'settings') return;   // в настройках ёлки сетка игрушек не нужна
+    if (ONLY === 'settings' || ONLY === 'bg') return;  // для этих экранов не рисуем миниатюры
     fetch(Tank.api + '/fish').then(function (r) { return r.json(); }).then(function (list) {
       var grid = document.getElementById('grid');
       var seen = {};
       document.getElementById('empty').hidden = list.length > 0;
       document.getElementById('clearrow').hidden = !list.length;
       document.getElementById('count').textContent =
-        list.length ? T('adm.fish.count', { n: list.length }) : '';
+        !list.length ? '' : meta.world === 'space' ? I18N.plural(list.length, 'ships') :
+          T('adm.fish.count', { n: list.length });
 
       list.slice().reverse().forEach(function (item) {
         seen[item.id] = true;
@@ -758,7 +792,7 @@
         if (!card) {
           card = cardById[item.id] = fishCard(item);
           card._item = item;
-          ornThumb(card.querySelector('img'), item, card);
+          drawingThumb(card, item);
         }
         // Русское название приезжает манифестом позже самой рыбки.
         card.querySelector('.name').textContent = fishName(item);

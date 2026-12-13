@@ -123,6 +123,20 @@ body { background: #101013; }
 .menu .packitem .t { font-size: 11px; line-height: 1.25; color: var(--muted); text-align: center; }
 .menu .packitem[disabled] { opacity: 0.5; cursor: default; }
 
+/* Космос: два полных ряда на большом экране, две колонки на телефоне. */
+.menu .space-pack { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.menu .space-pack .packitem {
+  gap: 8px; padding: 8px 6px 10px;
+  background: radial-gradient(ellipse at 50% 35%, #213b65, #0d1b32 80%);
+}
+.menu .space-pack img, .menu .space-pack .ph { background: none; }
+.menu .space-pack .t { font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .menu .space-pack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu .space-pack .packitem { gap: 5px; padding: 6px 6px 8px; }
+  .menu .space-pack img, .menu .space-pack .ph { max-height: clamp(64px, 25vh - 84px, 110px); }
+}
+
 .menu .langrow { display: flex; justify-content: center; margin-top: 12px; }
 .menu .langpick { display: inline-flex; gap: 4px; }
 .menu .langpick button {
