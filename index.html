@@ -307,12 +307,12 @@
   // Карточки ниже показывают все пространства сразу, независимо от вкладки.
   var WORLD_KEY = 'aqua.world';
   var WORLDS = [
-    { key: 'aquarium', ico: '🐠', step0: '🌊', empty: '🫧' },
     { key: 'space',    ico: '🚀', step0: '🚀', empty: '🪐' },
+    { key: 'aquarium', ico: '🐠', step0: '🌊', empty: '🫧' },
     { key: 'xmas',     ico: '🎄', step0: '🎄', empty: '🎄' }
   ];
   var COUNTERS = { aquarium: 'fish', space: 'ships', xmas: 'toys' };
-  var world = 'aquarium';
+  var world = WORLDS[0].key;
   try {
     var savedWorld = localStorage.getItem(WORLD_KEY);
     if (WORLDS.some(function (w) { return w.key === savedWorld; })) world = savedWorld;
@@ -320,7 +320,8 @@
 
   function worldMeta(key) {
     for (var i = 0; i < WORLDS.length; i++) if (WORLDS[i].key === key) return WORLDS[i];
-    return WORLDS[0];
+    // Нет поля world — старое пространство, это аквариум (он не первый в списке).
+    return WORLDS.filter(function (w) { return w.key === 'aquarium'; })[0];
   }
 
   // Перевод с оглядкой на мир: сначала «ключ.мир», нет такого — базовый ключ
