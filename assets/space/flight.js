@@ -197,43 +197,12 @@
       else if (photo) photo.dispose();
     }
 
-    // Имя корабля — табличка под моделью. Это спрайт в сцене, а не часть
-    // модели: модель крутится, а подпись должна стоять ровно.
-    name(text) {
-      if (this.tag) {
-        if (this.tag.parent) this.tag.parent.remove(this.tag);
-        this.tag.material.map.dispose();
-        this.tag.material.dispose();
-        this.tag = null;
-      }
-      if (!text) return;
-      const c = document.createElement('canvas');
-      c.width = 512; c.height = 112;
-      const ctx = c.getContext('2d');
-      let size = 64;
-      do { ctx.font = '600 ' + size + 'px "Segoe UI", system-ui, sans-serif'; size -= 4; }
-      while (ctx.measureText(text).width > 452 && size > 24);
-      const w = Math.min(500, ctx.measureText(text).width + 56), x = (512 - w) / 2;
-      ctx.fillStyle = 'rgba(5, 19, 41, 0.72)';
-      ctx.beginPath();
-      ctx.moveTo(x + 50, 6); ctx.arcTo(x + w, 6, x + w, 106, 50); ctx.arcTo(x + w, 106, x, 106, 50);
-      ctx.arcTo(x, 106, x, 6, 50); ctx.arcTo(x, 6, x + w, 6, 50);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(text, 256, 60);
-      const map = new T.CanvasTexture(c);
-      map.encoding = T.sRGBEncoding;
-      this.tag = new T.Sprite(new T.SpriteMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
-    }
-
     animate(t) {
       this.time.value = t + this.phase;
       this.model.update(this.time.value);
     }
 
     dispose() {
-      this.name(null);
       this.jets.forEach(m => m.dispose());
       this.model.dispose();
     }
@@ -260,12 +229,6 @@
       p.x = T.MathUtils.clamp(p.x, -x, x);
       p.y = camera.position.y + T.MathUtils.clamp(p.y - camera.position.y, -y, y);
       ship.screen.set(p.x, p.y - camera.position.y).divideScalar(half);
-      if (ship.tag) {
-        const s = ship.root.scale.x;
-        if (ship.tag.parent !== ship.root.parent && ship.root.parent) ship.root.parent.add(ship.tag);
-        ship.tag.position.set(p.x, p.y - s * 1.12, p.z);
-        ship.tag.scale.set(s * 1.8, s * 0.39, 1);
-      }
     }
     for (const ship of ships) ship.want = 0;
     for (let i = 0; i < ships.length; i++) {
