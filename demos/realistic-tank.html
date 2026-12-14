@@ -340,6 +340,7 @@
 <script src="/assets/fish-thumbs.js"></script>
 <script src="/assets/modal.js"></script>
 <script src="/assets/tank.js"></script>
+<script src="/assets/tank-fx.js"></script>
 <script>
 (function () {
   'use strict';
@@ -427,6 +428,7 @@
   var spot, fill;
   var fishes = [];
   var caustics = { value: 1 };
+  var fx;     // лучи и взвесь, assets/tank-fx.js
   var uTime = { value: 0 };
 
   // ── каустика: подмешиваем в diffuse любого стандартного материала ────────
@@ -499,6 +501,9 @@
     scene.environment = envRT.texture;
 
     buildLights();
+    fx = TankFx.create(scene, {
+      camPos: CAM_POS, target: CAM_TARGET, fov: FOV, zNear: Z_NEAR, zFar: Z_FAR
+    });
 
     clock = new THREE.Clock();
     addEventListener('resize', onResize);
@@ -1381,6 +1386,7 @@
 
     for (var i = 0; i < fishes.length; i++) fishes[i].update(dt, t);
     if (foods.length) updateFoods(dt, t);
+    fx.update(dt, t);
 
     renderer.render(scene, camera);
 

@@ -47,6 +47,7 @@
 <script src="/assets/space/extra.js"></script>
 <script src="/assets/space/flight.js"></script>
 <script src="/assets/space/preview.js"></script>
+<script src="/assets/space/sky.js"></script>
 <script src="/assets/modal.js"></script>
 <script src="/assets/tank.js"></script>
 <script src="/assets/world-page.js"></script>
@@ -59,7 +60,7 @@
   const preview = !Tank.id && new URLSearchParams(location.search).has('preview');
   let flying = !preview;
   let renderer, scene, camera, clock;
-  let planet, clouds, envGroup;
+  let planet, clouds, envGroup, sky;
 
   function spawnPainted(item, info, tex, done) {
     SpaceFlight.create(info, tex, item.size, function (ship) {
@@ -188,6 +189,8 @@
       if (scene.background.isTexture) scene.background.dispose();
       envGroup.visible = true;
       scene.background = new THREE.Color(0x050a18);
+      sky.setImage(null);
+      sky.fit(null);
       return;
     }
     new THREE.TextureLoader().load(url, function (tex) {
@@ -196,6 +199,7 @@
       tex.encoding = THREE.sRGBEncoding;
       scene.background = tex;
       envGroup.visible = false;        // на картинке уже есть и планеты, и звёзды
+      sky.setImage(tex.image);         // мерцать будут её же звёзды
       fitBackground();
       if (!preview) WorldPage.wantShot(1);
     });
@@ -215,6 +219,7 @@
       tex.repeat.set(rx, 1);
       tex.offset.set((1 - rx) / 2, 0);
     }
+    sky.fit(tex);
   }
 
   function buildEnvironment() {
@@ -287,6 +292,7 @@
     envGroup.add(glow);
 
     SpaceModels.light(scene, renderer);
+    sky = SpaceSky.create(scene);
   }
 
   // ── сцена ────────────────────────────────────────────────────────────────
@@ -327,6 +333,7 @@
     var t = clock.elapsedTime;
     if (flying) SpaceFlight.update(ships, camera, t, dt);
     else SpacePreview.arrange(ships, camera, t);
+    sky.update(dt, t);
     planet.rotateY(dt * 0.012);
     clouds.rotateY(dt * 0.019);
     renderer.render(scene, camera);

@@ -11,11 +11,11 @@ const sources = require('./model-sources.json');
 const contours = require('./contours.json');
 const sandbox = vm.createContext({ THREE });
 sandbox.window = sandbox;
-for (const file of ['painted-uv', 'space/models', 'space/extra', 'space/flight']) {
+for (const file of ['painted-uv', 'space/models', 'space/extra', 'space/flight', 'space/sky']) {
   const filename = path.join(__dirname, '../assets', file + '.js');
   vm.runInContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
 }
-const { SpaceModels, SpaceFlight, PaintedUV } = sandbox;
+const { SpaceModels, SpaceFlight, SpaceSky, PaintedUV } = sandbox;
 const all = manifest.fish.filter(f => f.world === 'space');
 const collection = all.filter(f => !f.legacy);
 
@@ -125,4 +125,22 @@ test('Полёт в широком и узком окне', () => {
     }
   }
   ships.forEach(ship => ship.dispose());
+});
+
+test('Мерцают нарисованные звёзды, а не края планет', () => {
+  const w = 64, h = 40, lum = new Float32Array(w * h).fill(0.05);
+  const dots = [[10, 8], [40, 12], [52, 30]];
+  for (const [x, y] of dots) lum[y * w + x] = 0.9;
+  for (let x = 0; x < w; x++) lum[25 * w + x] = 0.95;        // освещённый край — линия
+  const got = SpaceSky.pick(lum, w, h, 3, () => 0.5);
+  assert.equal(got.length, 3);
+  for (const [x, y] of dots) {
+    assert.ok(got.some(s => Math.abs(s.u * w - 0.5 - x) < 1e-6 && Math.abs((1 - s.v) * h - 0.5 - y) < 1e-6 && s.gain === 1));
+  }
+  // звёзд не хватило — добор из тёмного неба, тусклее и не на линии
+  let seed = 1;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const more = SpaceSky.pick(lum, w, h, 8, rnd);
+  assert.equal(more.length, 8);
+  assert.equal(more.filter(s => s.gain < 1).length, 5);
 });
