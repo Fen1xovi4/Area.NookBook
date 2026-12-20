@@ -29,6 +29,11 @@
   // вблизи камеры оно и так крупное, втрое большая бабочка закрыла бы пол-леса.
   const grow = size => 1 + (clamp(size || 1, 0.5, 1.5) - 1) * 0.6;
   const wrap = a => { a = (a + PI) % TAU; return (a < 0 ? a + TAU : a) - PI; };
+  const ease = x => x * x * (3 - 2 * x);
+  // Скорость к цели: пропорционально остатку пути, с потолком и с
+  // ограниченным ускорением — без рывка на старте и с мягкой остановкой.
+  const follow = (v, err, k, top, accel, dt) =>
+    v + clamp(clamp(err * k, -top, top) - v, -accel * dt, accel * dt);
 
   const up = new T.Vector3(), fwd = new T.Vector3(), right = new T.Vector3(), basis = new T.Matrix4();
   const AXIS_X = new T.Vector3(1, 0, 0), AXIS_Z = new T.Vector3(0, 0, 1), spin = new T.Quaternion();
@@ -106,6 +111,12 @@
       this.z = Z_MID;
       this.heading = Math.random() * TAU;
       this.speed = 0;
+      this.vx = this.vy = this.vz = 0;       // скорость по пути, без покачиваний
+      this.pose = 0;                         // 1 — показывает зрителю спинку (прилёт)
+      this.settled = 0;                      // 1 — сидит на цветке или замер в позе
+      this.guide = null;                     // подлёт к цели: к объективу или к цветку
+      this.low = -Infinity;                  // ниже земли цели не выбирает
+      this.reel = 0;                         // тяга обратно в кадр, 0…1
       this.bank = 0;
       this.phase = Math.random() * TAU;      // фаза взмаха
       this.power = 1;                        // размах взмаха: в планировании падает
@@ -131,6 +142,8 @@
       this.halfH = halfH;
       this.mx = Math.max(0.4, this.halfW - size);
       this.my = Math.max(0.4, halfH - size);
+      const floor = camera.userData.floor;
+      this.low = floor === undefined ? -Infinity : floor + size * 0.6 - camera.position.y;
     }
 
     // Новая цель: подальше от нынешнего места, чтобы не топтаться, и от
@@ -139,7 +152,8 @@
     pick(t, others) {
       let best = -Infinity;
       for (let i = 0; i < 8; i++) {
-        const x = (Math.random() * 2 - 1) * this.mx * 0.92, y = (Math.random() * 2 - 1) * this.my * 0.88;
+        const x = (Math.random() * 2 - 1) * this.mx * 0.92;
+        const y = Math.max(this.low, (Math.random() * 2 - 1) * this.my * 0.88);
         let room = 9;
         for (const o of others) {
           if (o === this) continue;
@@ -155,6 +169,9 @@
     // открыли); иначе влетает из-за бокового края.
     launch(camera, others, t, instant) {
       this.settled = 0;
+      this.pose = 0;
+      this.guide = null;
+      this.vx = this.vy = this.vz = 0;
       this.passAt = null;
       this.approach = 0;
       // Самый свободный слой глубины.
@@ -190,25 +207,17 @@
       // lane. Actual uploads and landings always take priority.
       const progress = this.passAt == null ? 0 : clamp((t-this.passAt)/9,0,1);
       const near = this.approach = Math.sin(progress*PI)**2;
-      const normalZ = this.lane(t)*(1-near)+near*8.6;
-      if (!this.rest && !this.arrival) this.z += (normalZ-this.z)*(1-Math.exp(-dt*1.35));
       this.box(camera, size);
+      this.pose += ((this.arrival ? 1 : 0) - this.pose) * (1 - Math.exp(-1.6 * dt));
+      if (this.arrival || this.rest) return this.steer(t, dt, camera, size);
+      this.guide = null;
       this.settled = 0;
-      if (this.arrival || this.rest) {
-        const target = this.rest || {x:camera.position.x,y:.35,z:7,until:this.arrival+6};
-        const remaining = target.until-t;
-        const blend = 1-Math.exp(-dt*(this.rest ? 3.2 : 1.05));
-        this.heading = wrap(this.heading+wrap(Math.atan2(target.y-this.y,target.x-this.x)-this.heading)*blend);
-        this.x += (target.x-this.x)*blend;
-        this.y += (target.y-this.y)*blend;
-        this.z += (target.z-this.z)*blend;
-        this.bank *= 1-blend;
-        this.settled = clamp((3.5-remaining)*1.5,0,1)*clamp(remaining*2,0,1);
-        this.phase += p.rate*dt*(1-.94*this.settled);
-        this.power = 1-.91*this.settled;
-        if (remaining<=0) { this.arrival = null; this.rest = null; }
-        return;
-      }
+      // Глубина идёт за своим слоем (или за дугой пролёта к объективу) с
+      // ограниченной скоростью: после позы у объектива или после цветка
+      // насекомое уходит вглубь плавно, а не отпрыгивает.
+      const normalZ = this.lane(t)*(1-near)+near*8.6;
+      this.vz = follow(this.vz, normalZ - this.z, 1.1, 4.2, 3, dt);
+      this.z += this.vz * dt;
       const out = Math.abs(this.x) > this.mx || Math.abs(this.y - camera.position.y) > this.my;
       const ax = this.aim[0] - this.x, ay = this.aim[1] + camera.position.y - this.y, far = Math.hypot(ax, ay);
       if (t > this.aimUntil || far < 0.7) {
@@ -239,6 +248,9 @@
         pace *= 0.85 + 0.2 * Math.sin(t * 3.1 + this.seed);
       } else if (!out) want += 0.4 * Math.sin(t * 0.9 + this.seed);
 
+      // Над землёй отворачивает вверх заранее, а не упирается в неё.
+      const above = this.y - camera.position.y - this.low;
+      if (above < 1.5) want += wrap(PI / 2 - want) * ease(clamp(1 - above / 1.5, 0, 1));
       if (near>.01) {
         const toCenter = Math.atan2(camera.position.y+.45-this.y, camera.position.x-this.x);
         const farFromLens = clamp(Math.hypot(this.x-camera.position.x,this.y)-.5,0,1);
@@ -252,12 +264,77 @@
       this.speed += (pace * (Math.abs(diff) > 1.2 ? 0.55 : 1) - this.speed) * (1 - Math.exp(-grip * dt));
       this.x += Math.cos(this.heading) * this.speed * dt;
       this.y += Math.sin(this.heading) * this.speed * dt;
-      // Далеко за кадр не улетает никто.
+      // Далеко за кадр не улетает никто: из-за края мягко тянет обратно
+      // (край и сам сужается, когда насекомое летит к объективу). Тяга
+      // набирает силу за секунду — взлетевший с цветка у края не дёрнется.
       const fx = this.halfW + size * 2, fy = this.halfH + size * 2;
-      this.x = clamp(this.x, -fx, fx);
-      this.y = camera.position.y + clamp(this.y - camera.position.y, -fy, fy);
+      const ox = Math.abs(this.x) - fx, oy = Math.abs(this.y - camera.position.y) - fy;
+      this.reel = ox > 0 || oy > 0 ? Math.min(1, this.reel + dt) : 0;
+      const pull = (1 - Math.exp(-3 * dt)) * ease(this.reel);
+      if (ox > 0) this.x -= Math.sign(this.x) * ox * pull;
+      if (oy > 0) this.y -= Math.sign(this.y - camera.position.y) * oy * pull;
       this.bank += (clamp(-step / Math.max(dt, 1e-4) * 0.22, -0.6, 0.6) - this.bank) * (1 - Math.exp(-5 * dt));
       this.phase += rate * dt;
+      this.vx = Math.cos(this.heading) * this.speed;
+      this.vy = Math.sin(this.heading) * this.speed;
+    }
+
+    // Подлёт к цели: новый рисунок — к объективу показать себя, посадка — на
+    // цветок. Скорость набирается и гаснет плавно, курс поворачивает за ней.
+    // У цели насекомое замирает (на цветке — складывает крылья), потом так
+    // же плавно возвращается в обычный полёт.
+    steer(t, dt, camera, size) {
+      const p = this.profile, resting = !!this.rest, key = this.rest || this.arrival;
+      if (!this.guide || this.guide.key !== key) {
+        this.guide = { key, start: t, touch: null, last: null, lift: null };
+        // Прилёт начинается из-за бокового края кадра на своей глубине.
+        if (!resting && t - this.arrival < 0.1) {
+          const side = this.x < camera.position.x ? -1 : 1;
+          this.x = camera.position.x + side * (this.halfW + size * 1.3);
+          this.heading = side > 0 ? PI : 0;
+          this.vx = this.vy = this.vz = 0;
+        }
+      }
+      const g = this.guide;
+      const tx = resting ? this.rest.x : camera.position.x;
+      const ty = resting ? this.rest.y : camera.position.y + 0.35;
+      const tz = resting ? this.rest.z : 7;
+      // Цветок едет вместе с тропой: его скорость добавляем, иначе догоняли бы.
+      const step = Math.max(dt, 1e-4), last = g.last;
+      const tvx = last ? (tx - last[0]) / step : 0, tvy = last ? (ty - last[1]) / step : 0, tvz = last ? (tz - last[2]) / step : 0;
+      g.last = [tx, ty, tz];
+      const ex = tx - this.x, ey = ty - this.y, ez = tz - this.z, dist = Math.hypot(ex, ey, ez) || 1e-6;
+      const top = resting ? 1.2 + p.speed : 6.5, s = Math.min(top, dist * 1.2);
+      const ax = tvx + ex / dist * s - this.vx, ay = tvy + ey / dist * s - this.vy, az = tvz + ez / dist * s - this.vz;
+      const most = (resting ? 3.5 : 5) * dt, need = Math.hypot(ax, ay, az), k = need > most ? most / need : 1;
+      this.vx += ax * k; this.vy += ay * k; this.vz += az * k;
+      this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+
+      if (g.touch === null && dist < (resting ? 0.06 : 0.3)) g.touch = t;
+      const hold = resting ? 3.5 : 2.6;      // сидит на цветке / позирует
+      let settle = 0, done = false;
+      if (g.touch !== null) {
+        const since = t - g.touch;
+        settle = ease(clamp(since / 0.6, 0, 1)) * ease(clamp((hold + 0.5 - since) / 0.5, 0, 1));
+        done = since >= hold + 0.5;
+      } else done = t - g.start > (resting ? 9 : 12);   // не долетел — летит дальше
+
+      // Курс — за скоростью. Сидя не вертится, перед взлётом смотрит вверх.
+      let want = null;
+      if (resting && g.touch !== null) {
+        if (t - g.touch > hold - 0.4) want = g.lift === null ? (g.lift = PI / 2 + (Math.random() - 0.5) * 1.4) : g.lift;
+      } else if (Math.hypot(this.vx - tvx, this.vy - tvy) > 0.3) want = Math.atan2(this.vy - tvy, this.vx - tvx);
+      if (want !== null) this.heading = wrap(this.heading + clamp(wrap(want - this.heading), -p.turn * dt, p.turn * dt));
+      this.bank *= Math.exp(-3 * dt);
+      this.settled = settle;
+      this.phase += p.rate * dt * (1 - 0.94 * settle);
+      this.power = 1 - 0.91 * settle;
+      if (done) {
+        // Дальше обычный полёт — с той же скоростью вдоль курса.
+        this.speed = Math.max(0, this.vx * Math.cos(this.heading) + this.vy * Math.sin(this.heading));
+        this.rest = this.arrival = this.guide = null;
+        this.aimUntil = 0;
+      }
     }
 
     // Поза в сцене: место, наклон, взмах.
@@ -271,9 +348,12 @@
       else { bob = 0.06 * Math.sin(t * 3 + this.seed); pitch = -0.18; }
       this.root.position.set(this.x, this.y + bob * s, this.z);
       // Спинка смотрит на зрителя и немного вверх, нос — по курсу.
+      // Прилёт и пролёт разворачивают спинку к зрителю, посадка кладёт
+      // насекомое на цветок; все переходы плавные (pose, approach, settled).
       const normalTilt = p.tilt-.24+.36*Math.sin(t*.84+this.seed);
-      const tilt = this.rest ? normalTilt*(1-this.settled) :
-        this.arrival ? 1.36 : normalTilt+(1.32-normalTilt)*(this.approach || 0);
+      const flying = normalTilt+(1.32-normalTilt)*(this.approach || 0);
+      const shown = flying+(1.36-flying)*this.pose;
+      const tilt = this.rest ? shown*(1-this.settled) : shown;
       if (this.rest) {
         bob *= 1-this.settled;
         pitch *= 1-this.settled;
@@ -329,18 +409,22 @@
     }
     // Насекомые друг друга не толкают, но и не слипаются: сошедшиеся на
     // близкой глубине мягко расходятся в стороны.
-    const ease = 1 - Math.exp(-3 * dt);
+    const soft = 1 - Math.exp(-3 * dt);
     for (let i = 0; i < insects.length; i++) {
       const a = insects[i];
       for (let j = 0; j < i; j++) {
         const b = insects[j];
-        if (Math.abs(a.z - b.z) > 2.5) continue;
+        // По глубине и по посадке толчок нарастает и гаснет плавно: включись
+        // он сразу на полную, разошлись бы рывком.
+        const depth = clamp(2.5 - Math.abs(a.z - b.z), 0, 1);
+        if (!depth) continue;
         const dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1e-4;
         const min = (a.root.scale.x + b.root.scale.x) * 0.9;
         if (d >= min) continue;
-        const push = (min - d) * 0.5 * ease;
-        if (!a.rest) { a.x += dx / d * push; a.y += dy / d * push; }
-        if (!b.rest) { b.x -= dx / d * push; b.y -= dy / d * push; }
+        const push = (min - d) * 0.5 * soft * depth;
+        const pa = a.rest ? 1 - a.settled : 1, pb = b.rest ? 1 - b.settled : 1;
+        a.x += dx / d * push * pa; a.y += dy / d * push * pa;
+        b.x -= dx / d * push * pb; b.y -= dy / d * push * pb;
       }
     }
     for (const a of insects) {

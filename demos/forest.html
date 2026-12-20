@@ -117,6 +117,7 @@
     if (scene.background && scene.background.isTexture) scene.background.dispose();
     scene.background = tex;
     fitBackground();
+    if (trail) trail.haze(tex, renderer);   // дальние деревья — в дымке этого фона
   }
 
   function applyBackground(url) {
@@ -174,6 +175,7 @@
 
     applyBackground(null);
     trail = NatureTrail.create(scene, true);
+    trail.haze(scene.background, renderer);
     camera.userData.floor = -5.15;
     air = ForestAir.create(scene);
     document.getElementById('loading').hidden = true;
@@ -201,7 +203,9 @@
       camera.position.x = .86*Math.sin(distance*.13);
       camera.position.y = .22*Math.sin(distance*.31);
       trail.move(distance,t,camera.position.z);
-      if (passenger && (!insects.includes(passenger) || !passenger.rest || t>=passenger.rest.until)) {
+      // Сколько сидеть на цветке, решает сам полёт (ForestFlight): сел,
+      // сложил крылья, взлетел — тогда rest обнуляется.
+      if (passenger && (!insects.includes(passenger) || !passenger.rest)) {
         passenger.rest = null;
         passenger = null;
       }
@@ -215,8 +219,15 @@
       if (!passenger && t>nextRest) {
         const flower = trail.landing(camera.aspect);
         if (flower) {
-          passenger = insects.find(a => !a.arrival && !(a.passAt+9>t) && a.profile.style!=='dart' && Math.abs(a.x-flower.x)<6);
-          if (passenger) passenger.rest = {...flower,until:t+5};
+          // Садится ближайший, и только если цветок рядом: издалека
+          // подлёт превратился бы в бросок через весь кадр.
+          let room = 9;
+          for (const a of insects) {
+            if (a.arrival || a.rest || a.passAt+9>t || a.profile.style==='dart') continue;
+            const d = Math.hypot(a.x-flower.x, a.y-flower.y, a.z-flower.z);
+            if (d < room) { room = d; passenger = a; }
+          }
+          if (passenger) passenger.rest = {...flower};
           nextRest = t+11;
         }
       } else if (passenger) passenger.rest.z += advance;

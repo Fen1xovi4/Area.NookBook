@@ -234,27 +234,70 @@ test('Глубина остаётся в своём слое, размер с л
   assert.ok(ratio > 1.6 && ratio < 2, 'размер с листа: ' + ratio);
 });
 
-test('Arrival, landing and takeoff return the insect to normal flight', () => {
-  seed(38);
-  const cam = camera(9/16), list = flock(1), a = list[0];
-  a.launch(cam,[],1,false);
-  a.arrival = 1;
-  a.z = -16;
-  for (let frame=1;frame<=320;frame++) {
-    const t = 1+frame/20;
-    if (frame===160) a.rest = {x:1,y:-3,z:-5,until:t+5};
-    Flight.update(list,cam,t,.05);
-    if (frame===90) assert.ok(Math.abs(a.x)<.2 && a.z>6);
-    if (frame===230) {
-      assert.equal(a.settled,1);
-      assert.ok(a.root.position.distanceTo(new THREE.Vector3(1,-3,-5))<.05);
+// Прилёт нового рисунка и посадка на цветок — как их запускает
+// demos/forest.html. Ускорение пути и скорость поворота меряем по кадрам:
+// раньше на старте посадки насекомое бросалось к цветку за один кадр.
+for (const aspect of [16 / 9, 9 / 16]) {
+  test(`Прилёт, поза у объектива, посадка на цветок и взлёт — без рывков (${aspect > 1 ? '16:9' : '9:16'})`, t => {
+    const report = {};
+    for (const kind of kinds) {
+      seed(38);
+      const cam = camera(aspect), list = flock(1, [1]), dt = 1 / 30;
+      list[0].dispose();
+      Flight.create({ name: kind }, null, 1, a => { list[0] = a; });
+      const a = list[0], q = new THREE.Quaternion(), worst = { accel: 0, turn: 0 };
+      let now = 1, trace = [], measure = true;
+      const step = () => {
+        now += dt;
+        q.copy(a.root.quaternion);
+        Flight.update(list, cam, now, dt);
+        assert.ok(Number.isFinite(a.x + a.y + a.z + a.root.quaternion.w), kind + ': координаты целы');
+        trace.push([a.x, a.y, a.z]);
+        if (trace.length > 3) trace.shift();
+        if (!measure || trace.length < 3) return;
+        const [p0, p1, p2] = trace;
+        worst.accel = Math.max(worst.accel, Math.hypot(...[0, 1, 2].map(k => p2[k] - 2 * p1[k] + p0[k])) / dt / dt);
+        worst.turn = Math.max(worst.turn, 2 * Math.acos(Math.min(1, Math.abs(q.dot(a.root.quaternion)))) / dt);
+      };
+      a.launch(cam, [], 1, false);
+      a.arrival = 1;
+      a.z = -16;
+      step();
+      assert.ok(Math.abs(a.x - cam.position.x) > half(cam, a.z)[0], kind + ': прилёт начался прямо в кадре');
+      let posed = false;
+      while (a.arrival && now < 20) {
+        step();
+        if (a.settled > 0.99 && Math.abs(a.x - cam.position.x) < 0.3 && a.z > 6.5) posed = true;
+      }
+      assert.ok(posed, kind + ': не показался у объектива');
+      assert.equal(a.arrival, null, kind + ': завис у объектива');
+      // Стрекоза на цветы не садится, а рывки — её повадка: дальше не меряем.
+      if (kind !== 'darter') {
+        for (let i = 0; i < 60; i++) step();
+        // Цветок там, где их берёт NatureTrail.landing, и едет с тропой.
+        const flower = { x: 0.5 * a.x, y: -3.4, z: -4.5 }, at = new THREE.Vector3();
+        a.rest = flower;
+        let landed = false;
+        const from = now;
+        while (a.rest && now < from + 16) {
+          flower.z += 0.64 * dt;
+          step();
+          if (a.settled > 0.99 && a.root.position.distanceTo(at.set(flower.x, flower.y, flower.z)) < 0.08) landed = true;
+        }
+        assert.ok(landed, kind + ': не сел на цветок');
+        assert.equal(a.rest, null, kind + ': не взлетел');
+        for (let i = 0; i < 90; i++) step();
+        assert.ok(a.power > 0.2, kind + ': после взлёта не машет крыльями');
+      }
+      measure = false;
+      assert.ok(worst.accel < 12, `${kind}: рывок, ускорение ${worst.accel.toFixed(1)}`);
+      assert.ok(worst.turn < 9, `${kind}: резкий поворот, ${worst.turn.toFixed(1)} рад/с`);
+      report[kind] = [+worst.accel.toFixed(1), +worst.turn.toFixed(1)];
+      a.dispose();
     }
-    assert.ok(Number.isFinite(a.root.quaternion.w));
-  }
-  assert.equal(a.rest,null);
-  assert.equal(a.arrival,null);
-  assert.ok(a.power>.2);
-});
+    t.diagnostic(JSON.stringify(report));
+  });
+}
 
 test('Изгиб крыльев независим у двух бабочек, пролёт заканчивается возвращением в лес', () => {
   seed(115);

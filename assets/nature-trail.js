@@ -21,15 +21,20 @@
     const material = new (forest ? T.MeshBasicMaterial : T.MeshLambertMaterial)({
       vertexColors: true, side: T.DoubleSide, transparent: forest, toneMapped: false
     });
+    // Forest only: the photo behind the scene (scene.background) as haze.
+    const backdrop = { value: null }, backdropMatrix = { value: new T.Matrix3() };
+    const hazeOn = { value: 0 }, exposure = { value: 0 };
     material.onBeforeCompile = shader => {
       shader.uniforms.wind = wind;
-      shader.vertexShader = 'varying vec3 local; uniform vec3 wind; attribute float flex; varying float depth;\n' +
+      Object.assign(shader.uniforms, { backdrop, backdropMatrix, hazeOn, exposure });
+      shader.vertexShader = 'varying vec3 local; uniform vec3 wind; attribute float flex, upright; varying float depth, standing; varying vec3 screen;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', `
           local = position;
+          standing = upright;
           vec3 transformed = position;
           transformed.x += flex * (sin(wind.x + position.z*.7 + position.x*.35)
             + .35*sin(wind.y + position.x));
-        `).replace('#include <project_vertex>', '#include <project_vertex>\n depth = -mvPosition.z;');
+        `).replace('#include <project_vertex>', '#include <project_vertex>\n depth = -mvPosition.z;\n screen = gl_Position.xyw;');
       // Detail stays anchored to the geometry while the strip moves.
       shader.fragmentShader = 'varying vec3 local;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`
@@ -41,10 +46,39 @@
           float lightPatch = sin(uvDetail.x*5.+sin(uvDetail.y*3.))*cos(uvDetail.y*4.+uvDetail.x);
           diffuseColor.rgb *= .89+.19*grain+.13*lightPatch+.045*bark;
         `);
-      if (forest) shader.fragmentShader = 'varying float depth;\n' +
-        shader.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
-          'diffuseColor.a *= 1. - smoothstep(13., 39., depth);\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );');
+      // Distant trees, ferns and flowers take on the blurred photo right
+      // behind them, as if in haze, and stay opaque: plain transparency let
+      // the photo show through the trunks, and the trees looked like ghosts
+      // walking at the viewer. The flat ground still dissolves into the
+      // photo's own path, and everything dissolves at the very edge of the
+      // trail. The background is drawn with ACES tone mapping and this
+      // material without it, so the haze goes through the same curve
+      // (r128 tonemapping_pars_fragment).
+      if (forest) shader.fragmentShader = `varying float depth, standing; varying vec3 screen;
+        uniform sampler2D backdrop; uniform mat3 backdropMatrix; uniform float hazeOn, exposure;
+        vec3 hazeTone(vec3 c) {
+          const mat3 into = mat3(vec3(.59719,.07600,.02840), vec3(.35458,.90834,.13383), vec3(.04823,.01566,.83777));
+          const mat3 back = mat3(vec3(1.60475,-.10208,-.02434), vec3(-.53108,1.10813,-.07619), vec3(-.07367,-.00605,1.07602));
+          c = into * (c * exposure / .6);
+          c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .4329510) + .238081);
+          return clamp(back * c, 0., 1.);
+        }\n` + shader.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', `
+          vec2 seen = screen.xy / screen.z * .5 + .5;
+          vec3 behind = sRGBToLinear(texture2D(backdrop, (backdropMatrix * vec3(seen, 1.)).xy, 5.)).rgb;
+          if (exposure > 0.) behind = hazeTone(behind);
+          outgoingLight = mix(outgoingLight, behind, hazeOn * standing * smoothstep(12., 33., depth));
+          diffuseColor.a *= 1. - smoothstep(mix(13., 31., standing * hazeOn), 39., depth);
+          gl_FragColor = vec4( outgoingLight, diffuseColor.a );`);
     };
+    // The page passes its background texture (and renderer, for the tone
+    // curve) whenever the picture changes.
+    function haze(texture, renderer) {
+      const ok = !!(texture && texture.isTexture);
+      backdrop.value = ok ? texture : null;
+      if (ok) backdropMatrix.value = texture.matrix;   // three updates it when drawing the background
+      hazeOn.value = ok ? 1 : 0;
+      exposure.value = renderer && renderer.toneMapping === T.ACESFilmicToneMapping ? renderer.toneMappingExposure : 0;
+    }
 
     function strip(index) {
       const positions = [], colors = [], flex = [], indices = [];
@@ -76,6 +110,7 @@
           if (j && i) quad(id-cols-2, id-1, id, id-cols-1);
         }
       }
+      const ground = flex.length;   // everything after the ground stands upright
       // Curved fern stems with paired, tapered leaflets.
       function fern(x, y, z, scale, angle, tint) {
         const dx = Math.cos(angle), dz = Math.sin(angle);
@@ -201,6 +236,7 @@
       geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
       geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
       geo.setAttribute('flex',new T.Float32BufferAttribute(flex,1));
+      geo.setAttribute('upright',new T.BufferAttribute(new Float32Array(flex.length).fill(1,ground),1));
       geo.setIndex(indices);
       if (!forest) geo.computeVertexNormals();
       const mesh = new T.Mesh(geo,material);
@@ -244,7 +280,7 @@
           return {x:f.x,y:f.y,z};
       }
     }
-    return {root,move,landing};
+    return {root,move,landing,haze};
   }
   window.NatureTrail = {create,path};
 })();
