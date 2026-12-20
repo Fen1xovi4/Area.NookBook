@@ -29,19 +29,28 @@
     map.generateMipmaps = false;
     const hazeMap = { value: map }, backdropMatrix = { value: new T.Matrix3() };
     const hazeOn = { value: 0 }, exposure = { value: 0 };
+    // Tone of the picture: the scenery's colours are made for a daylit
+    // forest, and under a night sky they stood out as bright green paper.
+    // grade tints and darkens them towards the picture (see hazeFrom).
+    const grade = { value: new T.Vector3(1, 1, 1) }, chroma = { value: 1 };
     material.onBeforeCompile = shader => {
       shader.uniforms.wind = wind;
-      Object.assign(shader.uniforms, { hazeMap, backdropMatrix, hazeOn, exposure });
+      Object.assign(shader.uniforms, { hazeMap, backdropMatrix, hazeOn, exposure, grade, chroma });
       shader.vertexShader = 'varying vec3 local; uniform vec3 wind; attribute float flex, upright; varying float depth, standing; varying vec3 screen;\n' +
+        'attribute vec4 bark; varying vec4 barkV;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', `
           local = position;
+          barkV = bark;
           standing = upright;
           vec3 transformed = position;
           transformed.x += flex * (sin(wind.x + position.z*.7 + position.x*.35)
             + .35*sin(wind.y + position.x));
         `).replace('#include <project_vertex>', '#include <project_vertex>\n depth = -mvPosition.z;\n screen = gl_Position.xyw;');
       // Detail stays anchored to the geometry while the strip moves.
-      shader.fragmentShader = 'varying vec3 local;\n'+shader.fragmentShader.replace(
+      // Bark: trunks and branches carry the angle round their axis (cos, sin)
+      // and the length along it; furrows wind lengthwise, with moss at the
+      // foot of a trunk. Whole multiples of the angle keep the seam closed.
+      shader.fragmentShader = 'varying vec3 local; varying vec4 barkV;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`
           #include <color_fragment>
           vec2 uvDetail = local.xz+local.y*vec2(.17,.13);
@@ -50,6 +59,15 @@
           float grain = fract(52.982*fract(dot(floor(uvDetail*105.),vec2(.06711,.00584))));
           float lightPatch = sin(uvDetail.x*5.+sin(uvDetail.y*3.))*cos(uvDetail.y*4.+uvDetail.x);
           diffuseColor.rgb *= .89+.19*grain+.13*lightPatch+.045*bark;
+          if (barkV.w > .5) {
+            float ang = atan(barkV.y, barkV.x), along = barkV.z;
+            float wave = ang*13. + 1.1*sin(along*.55 + ang*2.) + .45*sin(along*1.9 + ang*5.);
+            float ridge = abs(sin(wave));
+            float flake = fract(52.982*fract(dot(floor(vec2(ang*9., along*2.6)), vec2(.06711,.00584))));
+            float moss = (1. - smoothstep(.2, 2.6, along + .8*sin(ang*3.))) * smoothstep(-.3, .7, barkV.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .13, .035), moss*.55*smoothstep(.2, .7, ridge));
+            diffuseColor.rgb *= mix(.5, 1.1, smoothstep(.12, .7, ridge)) * (.9 + .2*flake);
+          }
         `);
       // Distant trees, ferns and flowers sink into haze and stay opaque:
       // plain transparency let the photo show through the trunks, and the
@@ -64,7 +82,7 @@
       // mapping and this material without it, so the haze goes through the
       // same curve (r128 tonemapping_pars_fragment).
       if (forest) shader.fragmentShader = `varying float depth, standing; varying vec3 screen;
-        uniform sampler2D hazeMap; uniform mat3 backdropMatrix; uniform float hazeOn, exposure;
+        uniform sampler2D hazeMap; uniform mat3 backdropMatrix; uniform float hazeOn, exposure, chroma; uniform vec3 grade;
         vec3 hazeTone(vec3 c) {
           const mat3 into = mat3(vec3(.59719,.07600,.02840), vec3(.35458,.90834,.13383), vec3(.04823,.01566,.83777));
           const mat3 back = mat3(vec3(1.60475,-.10208,-.02434), vec3(-.53108,1.10813,-.07619), vec3(-.07367,-.00605,1.07602));
@@ -75,9 +93,11 @@
           vec2 seen = screen.xy / screen.z * .5 + .5;
           vec3 behind = sRGBToLinear(texture2D(hazeMap, (backdropMatrix * vec3(seen, 1.)).xy)).rgb;
           if (exposure > 0.) behind = hazeTone(behind);
+          outgoingLight = mix(vec3(dot(outgoingLight, vec3(.2126, .7152, .0722))), outgoingLight, chroma) * grade;
           float own = dot(outgoingLight, vec3(.2126, .7152, .0722));
           behind *= clamp(pow(max(own, .001) / .08, .4), .55, 1.25);
-          outgoingLight = mix(outgoingLight, behind, hazeOn * standing * smoothstep(12., 33., depth));
+          // At night the photo's colour veils even the near things a little.
+          outgoingLight = mix(outgoingLight, behind, hazeOn * standing * max(smoothstep(12., 33., depth), (1. - chroma) * .4));
           diffuseColor.a *= 1. - smoothstep(mix(13., 31., standing * hazeOn), 39., depth);
           gl_FragColor = vec4( outgoingLight, diffuseColor.a );`);
     };
@@ -99,20 +119,26 @@
       canvas.width = w; canvas.height = h;
       const g = canvas.getContext('2d');
       g.drawImage(image, 0, 0, w, h);
-      const px = g.getImageData(0, 0, w, h).data, cells = [];
+      const px = g.getImageData(0, 0, w, h).data, cells = [], whole = [0, 0, 0];
       for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
         const list = [], mean = [0, 0, 0], pale = [0, 0, 0];
         for (let y = gy * ch; y < (gy + 1) * ch; y++) for (let x = gx * cw; x < (gx + 1) * cw; x++) {
           const i = (y * w + x) * 4, c = [toLinear(px[i]), toLinear(px[i + 1]), toLinear(px[i + 2])];
           list.push(c);
-          for (let k = 0; k < 3; k++) mean[k] += c[k] / (cw * ch);
+          for (let k = 0; k < 3; k++) { mean[k] += c[k] / (cw * ch); whole[k] += c[k] / (w * h); }
         }
         list.sort((a, b) => lum(b) - lum(a));
         const n = list.length >> 2;
         for (let j = 0; j < n; j++) for (let k = 0; k < 3; k++) pale[k] += list[j][k] / n;
-        const l = lum(pale);
-        cells.push(mean.map((v, k) => v + (pale[k] + (l - pale[k]) * .35 - v) * .3));
+        cells.push([mean, pale]);
       }
+      // A dark picture's palest quarter is its glowing lights: leaning to
+      // them would grey the night, so the lean fades with the brightness.
+      const lean = .3 * Math.min(1, lum(whole) / .215) ** 1.5;
+      cells.forEach(([mean, pale], i) => {
+        const l = lum(pale);
+        cells[i] = mean.map((v, k) => v + (pale[k] + (l - pale[k]) * .35 - v) * lean);
+      });
       const at = (x, y) => cells[Math.min(GY - 1, Math.max(0, y)) * GX + Math.min(GX - 1, Math.max(0, x))];
       const out = map.image.data;
       for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
@@ -127,10 +153,23 @@
         out[o + 3] = 255;
       }
       map.needsUpdate = true;
+      // The scenery was coloured for forest-01: its hue and brightness give
+      // no change. A darker picture darkens the scenery (less than itself,
+      // the drawings must still read) and drains its colour, as night does:
+      // a tint alone cannot turn green leaves blue. Its hue tints the rest.
+      // Day pictures (forest-01, -03) stay near 1; below three quarters of
+      // forest-01's brightness the scenery falls fast towards night, where
+      // its own flat colours would glow grey against the dark photo.
+      const l = lum(whole), ref = [.74, 1.1, .75], ratio = l / .215;
+      const tint = whole.map((v, k) => Math.min(1.8, Math.max(.75, 1 + (v / l / ref[k] - 1) * .9)));
+      const bright = (ratio >= .75 ? Math.min(1.03, (ratio / .75) ** .3) : Math.max(.15, 1 - (.75 - ratio) * 2.4)) / lum(tint);
+      chroma.value = Math.min(1, Math.max(.3, 1 - (.75 - ratio) * 1.9));
+      grade.value.set(tint[0] * bright, tint[1] * bright, tint[2] * bright);
     }
     function haze(texture, renderer) {
       let ok = !!(texture && texture.isTexture && texture.image);
       if (ok) try { hazeFrom(texture.image); } catch (e) { ok = false; }
+      if (!ok) { grade.value.set(1, 1, 1); chroma.value = 1; }
       if (ok) backdropMatrix.value = texture.matrix;   // three updates it when drawing the background
       hazeOn.value = ok ? 1 : 0;
       exposure.value = renderer && renderer.toneMapping === T.ACESFilmicToneMapping ? renderer.toneMappingExposure : 0;
@@ -152,10 +191,12 @@
     }
 
     function strip(index) {
-      const positions = [], colors = [], flex = [], indices = [];
+      const positions = [], colors = [], flex = [], indices = [], barks = [];
       const color = new T.Color();
+      let barkAt = null;   // [cos, sin, along] while building a trunk or branch
       function vertex(x, y, z, tint, light, bend = 0) {
         positions.push(x, floor + y, z);
+        if (barkAt) barks.push(barkAt[0], barkAt[1], barkAt[2], 1); else barks.push(0, 0, 0, 0);
         color.setHex(tint).convertSRGBToLinear().multiplyScalar(forest ? light : light*.46);
         colors.push(color.r, color.g, color.b);
         flex.push(bend);
@@ -261,9 +302,11 @@
           const cx = x+reach*u, cy = y+2*u+.4*Math.sin(u*tau), cz = z+dz*u;
           for (let j=0;j<7;j++) {
             const a = j*tau/7, radius = r*(.48-.44*u);
+            barkAt = [Math.cos(a), Math.sin(a), u*Math.abs(reach) + 3];
             vertex(cx,cy+Math.cos(a)*radius,cz+Math.sin(a)*radius,0x493627,.68+.31*Math.cos(a));
             if (k) quad(prev+j,prev+(j+1)%7,start+(j+1)%7,start+j);
           }
+          barkAt = null;
           prev = start;
           if (k<3) continue;
           for (let j=0;j<(compact ? 12 : 22);j++) {
@@ -292,12 +335,14 @@
           const start = flex.length;
           for (let i=0;i<24;i++) {
             const a = i*tau/24, radius = h===23 ? .015 : r*(1.1-h*.038+(h===0 ? (i%3===0 ? 1.4 : .4) : random()*.14));
+            barkAt = [Math.cos(a), Math.sin(a), h];
             vertex(x+lean*h*.1+Math.cos(a)*radius,h,z+Math.sin(a)*radius,
               h<2 ? 0x46512c : 0x513f30, (.48+.28*Math.sin(a)+random()*.4)*(h===0?.45:1));
             if (last!==undefined) quad(last+i,last+(i+1)%24,start+(i+1)%24,start+i);
           }
           last = start;
         }
+        barkAt = null;
         for (let j=0;j<6;j++) {
           const h = j===5 ? 21 : 6+random()*6, reach = -side*(2+random()*4);
           branch(x+lean*h*.1,h,z,reach,r);
@@ -307,6 +352,7 @@
       geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
       geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
       geo.setAttribute('flex',new T.Float32BufferAttribute(flex,1));
+      geo.setAttribute('bark',new T.Float32BufferAttribute(barks,4));
       geo.setAttribute('upright',new T.BufferAttribute(new Float32Array(flex.length).fill(1,ground),1));
       geo.setIndex(indices);
       if (!forest) geo.computeVertexNormals();
@@ -319,15 +365,15 @@
     for (let i=0;i<count;i++) strips.push(strip(i));
     // Narrow shafts of sunlight with feathered edges, between the trees.
     const shafts = new T.Mesh(new T.PlaneGeometry(46,27),new T.ShaderMaterial({
-      uniforms: {wind}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
+      uniforms: {wind, grade}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
       vertexShader: `varying vec2 v;
         void main(){v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 v; uniform vec3 wind;
+      fragmentShader: `varying vec2 v; uniform vec3 wind, grade;
         void main(){
           float x = 33.*(v.x-.46*v.y)+.08*sin(wind.z);
           float beam = pow(max(0.,cos(x)),16.)+.32*pow(max(0.,cos(x*3.2)),10.);
           float fade = smoothstep(.18,.62,v.y)*(1.-smoothstep(.72,.99,v.y));
-          gl_FragColor=vec4(1.,.91,.54,beam*fade*.095);
+          gl_FragColor=vec4(vec3(1.,.91,.54)*grade,beam*fade*.095);
         }`
     }));
     shafts.renderOrder=2;
