@@ -226,8 +226,9 @@ test('Глубина остаётся в своём слое, размер с л
     Flight.update(list, cam, t, 0.05);
     for (const a of list) { lo = Math.min(lo, a.z); hi = Math.max(hi, a.z); }
   }
-  assert.ok(lo >= Flight.Z_MID - Flight.Z_HALF - 1e-6 && hi <= Flight.Z_MID + Flight.Z_HALF + 1e-6);
+  assert.ok(lo >= Flight.Z_FAR - 1e-6 && hi <= Flight.Z_NEAR + 1e-6);
   assert.ok(hi - lo > Flight.Z_HALF, 'слои глубины не ходят');
+  assert.ok(lo < Flight.Z_MID - Flight.Z_HALF - 6, 'вглубь леса не улетают: ' + lo);
   assert.ok(hi < cam.position.z - 5, 'слишком близко к камере');
   const small = list[0], big = list[1];
   const ratio = (big.scale / Flight.profiles[big.kind].size) / (small.scale / Flight.profiles[small.kind].size);
@@ -299,6 +300,20 @@ for (const aspect of [16 / 9, 9 / 16]) {
   });
 }
 
+test('Дымка вдали: своя у каждого, снимается без следа', () => {
+  const [a, b] = flock(2), body = [];
+  a.root.traverse(o => { if (o.isMesh && !a.wingMaterials.includes(o.material)) body.push(o.material); });
+  const before = body.map(m => m.color.getHex());
+  a.mist([0.2, 0.3, 0.1], 0.5);
+  assert.ok(body.some((m, i) => m.color.getHex() !== before[i]), 'цвет не изменился');
+  const shared = new Set();
+  b.root.traverse(o => { if (o.isMesh) shared.add(o.material); });
+  assert.ok(body.every(m => !shared.has(m)), 'материал общий с соседом');
+  a.mist(null, 0);
+  assert.deepEqual(body.map(m => m.color.getHex()), before);
+  a.dispose(); b.dispose();
+});
+
 test('Изгиб крыльев независим у двух бабочек, пролёт заканчивается возвращением в лес', () => {
   seed(115);
   const a = flock(1)[0], b = flock(1)[0], cam = camera(16/9);
@@ -315,7 +330,7 @@ test('Изгиб крыльев независим у двух бабочек, �
     closest = Math.max(closest,a.z);
   }
   assert.ok(closest>7);
-  assert.ok(a.z<=Flight.Z_MID+Flight.Z_HALF+.1);
+  assert.ok(a.z<=Flight.Z_NEAR+.1);
   a.dispose();
   b.dispose();
 });

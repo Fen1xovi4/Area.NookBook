@@ -136,6 +136,21 @@
       exposure.value = renderer && renderer.toneMapping === T.ACESFilmicToneMapping ? renderer.toneMappingExposure : 0;
     }
 
+    // The same haze colour for a point on screen (NDC −1…1), in linear light
+    // before the tone curve: insects are tone-mapped like the photo, so they
+    // take it as is. null when the picture could not be read.
+    const probe = new T.Vector3();
+    function hazeAt(x, y) {
+      if (!hazeOn.value) return null;
+      probe.set(x * .5 + .5, y * .5 + .5, 1).applyMatrix3(backdropMatrix.value);
+      const d = map.image.data, u = Math.min(GX - 1, Math.max(0, probe.x * GX - .5)), v = Math.min(GY - 1, Math.max(0, probe.y * GY - .5));
+      const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(GX - 1, x0 + 1), y1 = Math.min(GY - 1, y0 + 1), fx = u - x0, fy = v - y0;
+      const c = [0, 0, 0];
+      for (const [gx, gy, w] of [[x0, y0, (1 - fx) * (1 - fy)], [x1, y0, fx * (1 - fy)], [x0, y1, (1 - fx) * fy], [x1, y1, fx * fy]])
+        for (let k = 0; k < 3; k++) c[k] += toLinear(d[(gy * GX + gx) * 4 + k]) * w;
+      return c;
+    }
+
     function strip(index) {
       const positions = [], colors = [], flex = [], indices = [];
       const color = new T.Color();
@@ -336,7 +351,7 @@
           return {x:f.x,y:f.y,z};
       }
     }
-    return {root,move,landing,haze};
+    return {root,move,landing,haze,hazeAt};
   }
   window.NatureTrail = {create,path};
 })();

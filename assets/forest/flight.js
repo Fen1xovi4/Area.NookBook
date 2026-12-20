@@ -23,7 +23,12 @@
 
   // Глубина сцены: у каждого свой «слой», который медленно ходит от
   // переднего плана к дальнему. Камера стоит на z = 16 и смотрит вдоль −Z.
-  const Z_MID = -2, Z_HALF = 5.5;
+  // Ближняя половина хода — до Z_NEAR; дальняя уходит в глубину леса, до
+  // Z_FAR (≈ 35 от камеры, среди дальних деревьев в дымке), но там слой
+  // бывает недолго: ход растянут четвёртой степенью, у середины он прежний.
+  const Z_MID = -2, Z_HALF = 5.5, Z_DEEP = 11.5;
+  const Z_NEAR = Z_MID + Z_HALF, Z_FAR = Z_MID - Z_HALF - Z_DEEP;
+  const depthAt = c => Z_MID + Z_HALF * c - (c < 0 ? Z_DEEP * c * c * c * c : 0);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   // «Размер» с листа (0.5–1.5) меняет насекомое не больше чем на треть:
   // вблизи камеры оно и так крупное, втрое большая бабочка закрыла бы пол-леса.
@@ -103,6 +108,23 @@
         }
         material.onBeforeCompile = shader => membrane(shader,flex);
       });
+      // Штатные материалы у моделей общие, а дымка у каждого своя (mist):
+      // свои копии. Материал с рисунком и так свой у экземпляра.
+      this.ownMaterials = [];
+      this.tints = [];
+      const copies = new Map();
+      model.root.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        let material = mesh.material;
+        if (!this.wingMaterials.includes(material) && !material.map) {
+          if (!copies.has(material)) { copies.set(material, material.clone()); this.ownMaterials.push(copies.get(material)); }
+          material = mesh.material = copies.get(material);
+        }
+        if (material.emissive && !this.tints.some(x => x.material === material))
+          this.tints.push({ material, color: material.color.clone(), emissive: material.emissive.clone() });
+      });
+      this.misted = 0;
+      this.mistColor = new T.Color();
       this.kind = kind;
       this.profile = profiles[kind];
       this.scale = this.profile.size * grow(size);
@@ -133,7 +155,7 @@
       this.last = -1;
     }
 
-    lane(t) { return Z_MID + Z_HALF * Math.cos(this.lanePhase + t * this.laneRate); }
+    lane(t) { return depthAt(Math.cos(this.lanePhase + t * this.laneRate)); }
 
     // Половина кадра на своей глубине, за вычетом собственного размаха.
     box(camera, size) {
@@ -177,7 +199,7 @@
       // Самый свободный слой глубины.
       let best = -Infinity;
       for (let i = 0; i < 10; i++) {
-        const a = Math.random() * TAU, z = Z_MID + Z_HALF * Math.cos(a);
+        const a = Math.random() * TAU, z = depthAt(Math.cos(a));
         let score = Z_HALF;
         for (const o of others) score = Math.min(score, Math.abs(z - o.z));
         score += 0.25 * Z_HALF * Math.cos(a);
@@ -220,7 +242,9 @@
       this.z += this.vz * dt;
       const out = Math.abs(this.x) > this.mx || Math.abs(this.y - camera.position.y) > this.my;
       const ax = this.aim[0] - this.x, ay = this.aim[1] + camera.position.y - this.y, far = Math.hypot(ax, ay);
-      if (t > this.aimUntil || far < 0.7) {
+      // Цель, выбранная в глубине, где кадр шире, при подлёте к зрителю
+      // может оказаться за краем: тогда новая.
+      if (t > this.aimUntil || far < 0.7 || Math.abs(this.aim[0]) > this.mx || this.aim[1] > this.my || this.aim[1] < Math.max(this.low, -this.my) - 1e-3) {
         this.pick(t, others);
         if (style === 'dart' && !this.hover) { this.hover = true; this.hoverUntil = t + 0.9 + Math.random() * 1.8; }
       }
@@ -377,8 +401,24 @@
       ForestModels.flap(this.kind, this.parts, t * (p.style === 'flutter' ? p.rate * 0.6 : p.rate), 1, 1);
     }
 
+    // Дымка вдали (k 0…1, цвет — линейный, из trail.hazeAt): цвет
+    // материала гаснет, а свечение тянется к цвету дымки — то же, что
+    // смешать с ней освещённый цвет, без своего шейдера.
+    mist(color, k) {
+      if (!color) k = 0;
+      const m = this.mistColor, same = !k || (Math.abs(m.r - color[0]) + Math.abs(m.g - color[1]) + Math.abs(m.b - color[2]) < 0.003);
+      if (Math.abs(k - this.misted) < 0.004 && same) return;
+      this.misted = k;
+      if (k) m.fromArray(color);
+      for (const tint of this.tints) {
+        tint.material.color.copy(tint.color).multiplyScalar(1 - k);
+        tint.material.emissive.copy(tint.emissive).lerp(this.mistColor, k);
+      }
+    }
+
     dispose() {
       for (const material of this.wingMaterials) material.dispose();
+      for (const material of this.ownMaterials) material.dispose();
       this.model.dispose();
     }
   }
@@ -441,5 +481,5 @@
     done(new Insect(SpaceModels.create(info.name, texture), info.name, size));
   }
 
-  window.ForestFlight = { create, update, grow, profiles, Z_MID, Z_HALF };
+  window.ForestFlight = { create, update, grow, profiles, Z_MID, Z_HALF, Z_NEAR, Z_FAR };
 })();
