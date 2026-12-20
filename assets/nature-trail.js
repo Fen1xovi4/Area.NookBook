@@ -22,16 +22,16 @@
       vertexColors: true, side: T.DoubleSide, transparent: forest, toneMapped: false
     });
     // Forest only: haze in the colours of the photo behind the scene
-    // (scene.background), one colour per height of the picture.
-    const RAMP = 32;
-    const ramp = new T.DataTexture(new Uint8Array(RAMP * 4), 1, RAMP, T.RGBAFormat);
-    ramp.magFilter = ramp.minFilter = T.LinearFilter;
-    ramp.generateMipmaps = false;
-    const hazeRamp = { value: ramp }, backdropMatrix = { value: new T.Matrix3() };
+    // (scene.background), as a coarse smoothed map of it (see hazeFrom).
+    const GX = 8, GY = 16;
+    const map = new T.DataTexture(new Uint8Array(GX * GY * 4), GX, GY, T.RGBAFormat);
+    map.magFilter = map.minFilter = T.LinearFilter;
+    map.generateMipmaps = false;
+    const hazeMap = { value: map }, backdropMatrix = { value: new T.Matrix3() };
     const hazeOn = { value: 0 }, exposure = { value: 0 };
     material.onBeforeCompile = shader => {
       shader.uniforms.wind = wind;
-      Object.assign(shader.uniforms, { hazeRamp, backdropMatrix, hazeOn, exposure });
+      Object.assign(shader.uniforms, { hazeMap, backdropMatrix, hazeOn, exposure });
       shader.vertexShader = 'varying vec3 local; uniform vec3 wind; attribute float flex, upright; varying float depth, standing; varying vec3 screen;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', `
           local = position;
@@ -54,15 +54,17 @@
       // Distant trees, ferns and flowers sink into haze and stay opaque:
       // plain transparency let the photo show through the trunks, and the
       // trees looked like ghosts walking at the viewer. The haze is the
-      // photo's average colour at that height (canopy above, grass below),
-      // without its detail: the blurred photo itself made smudges like
-      // frosted glass. The flat ground still dissolves into the photo's own
-      // path, and everything dissolves at the very edge of the trail. The
-      // background is drawn with ACES tone mapping and this material
-      // without it, so the haze goes through the same curve
-      // (r128 tonemapping_pars_fragment).
+      // photo's broad colour at that place on screen (see hazeFrom), without
+      // its detail: the blurred photo itself made smudges like frosted
+      // glass. In the haze a thing keeps part of its light and
+      // shade — trunks a little darker, leaves a little lighter — or it
+      // would turn into a flat cardboard cut-out. The flat ground still
+      // dissolves into the photo's own path, and everything dissolves at
+      // the very edge of the trail. The background is drawn with ACES tone
+      // mapping and this material without it, so the haze goes through the
+      // same curve (r128 tonemapping_pars_fragment).
       if (forest) shader.fragmentShader = `varying float depth, standing; varying vec3 screen;
-        uniform sampler2D hazeRamp; uniform mat3 backdropMatrix; uniform float hazeOn, exposure;
+        uniform sampler2D hazeMap; uniform mat3 backdropMatrix; uniform float hazeOn, exposure;
         vec3 hazeTone(vec3 c) {
           const mat3 into = mat3(vec3(.59719,.07600,.02840), vec3(.35458,.90834,.13383), vec3(.04823,.01566,.83777));
           const mat3 back = mat3(vec3(1.60475,-.10208,-.02434), vec3(-.53108,1.10813,-.07619), vec3(-.07367,-.00605,1.07602));
@@ -71,38 +73,64 @@
           return clamp(back * c, 0., 1.);
         }\n` + shader.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', `
           vec2 seen = screen.xy / screen.z * .5 + .5;
-          vec3 behind = sRGBToLinear(texture2D(hazeRamp, vec2(.5, (backdropMatrix * vec3(seen, 1.)).y))).rgb;
+          vec3 behind = sRGBToLinear(texture2D(hazeMap, (backdropMatrix * vec3(seen, 1.)).xy)).rgb;
           if (exposure > 0.) behind = hazeTone(behind);
+          float own = dot(outgoingLight, vec3(.2126, .7152, .0722));
+          behind *= clamp(pow(max(own, .001) / .08, .4), .55, 1.25);
           outgoingLight = mix(outgoingLight, behind, hazeOn * standing * smoothstep(12., 33., depth));
           diffuseColor.a *= 1. - smoothstep(mix(13., 31., standing * hazeOn), 39., depth);
           gl_FragColor = vec4( outgoingLight, diffuseColor.a );`);
     };
     // The page passes its background texture (and renderer, for the tone
-    // curve) whenever the picture changes. Row averages are taken in linear
-    // light and stored as sRGB, so dark rows keep their precision. A picture
-    // that cannot be read (foreign origin) leaves the old plain dissolve.
+    // curve) whenever the picture changes. The haze map is the picture cut
+    // into 8×16 cells and smoothed: dark foliage at the sides, pale distance
+    // in the middle, and nothing finer. One colour per row could not fit:
+    // its average was muddy olive and its palest tones whitish, and either
+    // way the trees stood out as pillars against the sides of the picture.
+    // Each cell leans a little towards its palest quarter, a third less
+    // saturated, as distance does. Colours are mixed in linear light and
+    // stored as sRGB, so dark cells keep their precision. A picture that
+    // cannot be read (foreign origin) leaves the old plain dissolve.
     const toLinear = c => (c /= 255) <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
     const toByte = c => Math.round(255 * (c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055));
-    function rampFrom(image) {
-      const w = 96, h = RAMP * 4, canvas = document.createElement('canvas');
+    const lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+    function hazeFrom(image) {
+      const cw = 12, ch = 8, w = GX * cw, h = GY * ch, canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
       const g = canvas.getContext('2d');
       g.drawImage(image, 0, 0, w, h);
-      const px = g.getImageData(0, 0, w, h).data, out = ramp.image.data;
-      for (let r = 0; r < RAMP; r++) {
-        const sum = [0, 0, 0];
-        for (let y = r * 4; y < r * 4 + 4; y++) for (let x = 0; x < w; x++)
-          for (let k = 0; k < 3; k++) sum[k] += toLinear(px[(y * w + x) * 4 + k]);
-        // Picture rows run top-down; texture rows bottom-up (v = 0 at the bottom).
-        const at = (RAMP - 1 - r) * 4;
-        for (let k = 0; k < 3; k++) out[at + k] = toByte(sum[k] / (4 * w));
-        out[at + 3] = 255;
+      const px = g.getImageData(0, 0, w, h).data, cells = [];
+      for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+        const list = [], mean = [0, 0, 0], pale = [0, 0, 0];
+        for (let y = gy * ch; y < (gy + 1) * ch; y++) for (let x = gx * cw; x < (gx + 1) * cw; x++) {
+          const i = (y * w + x) * 4, c = [toLinear(px[i]), toLinear(px[i + 1]), toLinear(px[i + 2])];
+          list.push(c);
+          for (let k = 0; k < 3; k++) mean[k] += c[k] / (cw * ch);
+        }
+        list.sort((a, b) => lum(b) - lum(a));
+        const n = list.length >> 2;
+        for (let j = 0; j < n; j++) for (let k = 0; k < 3; k++) pale[k] += list[j][k] / n;
+        const l = lum(pale);
+        cells.push(mean.map((v, k) => v + (pale[k] + (l - pale[k]) * .35 - v) * .3));
       }
-      ramp.needsUpdate = true;
+      const at = (x, y) => cells[Math.min(GY - 1, Math.max(0, y)) * GX + Math.min(GX - 1, Math.max(0, x))];
+      const out = map.image.data;
+      for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+        const c = [0, 0, 0];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const wt = (2 - Math.abs(dx)) * (2 - Math.abs(dy)) / 16, s = at(gx + dx, gy + dy);
+          for (let k = 0; k < 3; k++) c[k] += s[k] * wt;
+        }
+        // Picture rows run top-down; texture rows bottom-up (v = 0 at the bottom).
+        const o = ((GY - 1 - gy) * GX + gx) * 4;
+        for (let k = 0; k < 3; k++) out[o + k] = toByte(c[k]);
+        out[o + 3] = 255;
+      }
+      map.needsUpdate = true;
     }
     function haze(texture, renderer) {
       let ok = !!(texture && texture.isTexture && texture.image);
-      if (ok) try { rampFrom(texture.image); } catch (e) { ok = false; }
+      if (ok) try { hazeFrom(texture.image); } catch (e) { ok = false; }
       if (ok) backdropMatrix.value = texture.matrix;   // three updates it when drawing the background
       hazeOn.value = ok ? 1 : 0;
       exposure.value = renderer && renderer.toneMapping === T.ACESFilmicToneMapping ? renderer.toneMappingExposure : 0;
