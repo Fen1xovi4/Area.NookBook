@@ -88,5 +88,5 @@
       ship.animate(t);
     });
   }
-  window.SpacePreview = { start, arrange };
+  window.SpacePreview = { start, arrange, drawing };
 })();

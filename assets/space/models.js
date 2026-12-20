@@ -1,5 +1,7 @@
-// Игрушки для космоса. Сцена, миниатюры, съёмка и печать используют одну
-// геометрию. Нос смотрит по +Z, верх +Y. Положение листа фиксируем ДО анимации.
+// Игрушки, которые строятся кодом: космос (здесь и в extra.js), лес
+// (assets/forest/models.js) и динозавры (assets/dino/models.js). Сцена,
+// миниатюры, съёмка и печать используют одну геометрию. Нос смотрит по +Z,
+// верх +Y. Положение листа фиксируем ДО анимации.
 (function () {
   'use strict';
   const T = THREE, PI = Math.PI;
@@ -10,19 +12,23 @@
     amber: '#ffe492', purple: '#8552df', pink: '#ff779d', blue: '#2456cd', rubber: '#293454'
   };
   const materials = new Map();
+  // Цвет из таблицы — строка (эмаль космоса) или {color, rough, metal, env,
+  // glow}: так другие миры задают матовую кожу и светящиеся детали.
   function material(key) {
     if (materials.has(key)) return materials.get(key);
     const color = key.replace(/^paint:/, '');
+    const own = typeof colors[color] === 'object' ? colors[color] : null;
     const metal = color === 'gold' || color === 'chrome';
     const glass = color === 'glass', lamp = color === 'cyan' || color === 'amber';
     const m = new T.MeshStandardMaterial({
-      color: colors[color] || color, name: key,
-      roughness: glass ? 0.14 : metal ? 0.27 : color === 'rubber' ? 0.64 : 0.34,
-      metalness: metal ? 0.58 : glass ? 0.28 : 0.045,
-      envMapIntensity: glass ? 1.4 : metal ? 1.05 : 0.43
+      color: own ? own.color : colors[color] || color, name: key,
+      roughness: own ? own.rough : glass ? 0.14 : metal ? 0.27 : color === 'rubber' ? 0.64 : 0.34,
+      metalness: own ? own.metal || 0 : metal ? 0.58 : glass ? 0.28 : 0.045,
+      envMapIntensity: own ? own.env : glass ? 1.4 : metal ? 1.05 : 0.43
     });
     m.color.convertSRGBToLinear();
-    if (lamp) m.emissive.copy(m.color).multiplyScalar(1.3);
+    if (lamp || (own && own.glow)) m.emissive.copy(m.color).multiplyScalar(own ? own.glow : 1.3);
+    if (own && own.alpha) { m.transparent = true; m.opacity = own.alpha; }
     materials.set(key, m);
     return m;
   }
@@ -42,6 +48,78 @@
       p.setXYZ(i, Math.sign(p.getX(i)) * inside.x + v.x * r,
         Math.sign(p.getY(i)) * inside.y + v.y * r, Math.sign(p.getZ(i)) * inside.z + v.z * r);
     }
+    return g;
+  }
+
+  // Тело по сечениям-эллипсам вдоль оси: rows = [t, c1, c2, r1, r2] — место
+  // на оси, центр и полуоси сечения. Для оси 'z' поперечные оси x и y, для
+  // 'y' — x и z. Между сечениями идёт сплайн, торцы скругляются сами
+  // (caps — длина скругления в долях радиуса, 0 — плоский срез).
+  function loft(rows, axis = 'z', sides = 20, caps = [0.8, 0.8]) {
+    const at = i => rows[Math.max(0, Math.min(rows.length - 1, i))];
+    const spline = (a, b, c, d, u) => 0.5 * (2 * b + (c - a) * u +
+      (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u);
+    const rings = [];
+    for (let i = 0; i < rows.length - 1; i++) {
+      for (let k = 0; k < 4; k++) {
+        const u = k / 4, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+        rings.push(b.map((_, n) => n ? spline(a[n], b[n], c[n], d[n], u) : b[0] + (c[0] - b[0]) * u));
+      }
+    }
+    rings.push(rows[rows.length - 1].slice());
+    // Скругление: четверть эллипса за крайним сечением.
+    for (const end of [0, 1]) {
+      const r = end ? rings[rings.length - 1] : rings[0], len = caps[end] * Math.min(r[3], r[4]);
+      if (!(len > 0)) continue;
+      for (let k = 1; k <= 4; k++) {
+        const a = k * PI / 8.2, ring = [r[0] + (end ? len : -len) * Math.sin(a), r[1], r[2], r[3] * Math.cos(a), r[4] * Math.cos(a)];
+        if (end) rings.push(ring); else rings.unshift(ring);
+      }
+    }
+    const pos = [], index = [], z = axis === 'z';
+    for (const [t, c1, c2, r1, r2] of rings) {
+      for (let j = 0; j < sides; j++) {
+        const a = 2 * PI * j / sides, p = c1 + Math.max(0, r1) * Math.cos(a), q = c2 + Math.max(0, r2) * Math.sin(a);
+        if (z) pos.push(p, q, t); else pos.push(p, t, q);
+      }
+    }
+    for (let i = 1; i < rings.length; i++) {
+      for (let j = 0; j < sides; j++) {
+        const u = (i - 1) * sides + j, v = (i - 1) * sides + (j + 1) % sides;
+        if (z) index.push(u, v, v + sides, u, v + sides, u + sides);
+        else index.push(u, v + sides, v, u, u + sides, v + sides);
+      }
+    }
+    // Полюса закрывают торцы веером.
+    const last = (rings.length - 1) * sides;
+    for (const [ring, start, flip] of [[rings[0], 0, !z], [rings[rings.length - 1], last, z]]) {
+      const pole = pos.length / 3;
+      if (z) pos.push(ring[1], ring[2], ring[0]); else pos.push(ring[1], ring[0], ring[2]);
+      for (let j = 0; j < sides; j++) {
+        const u = start + j, v = start + (j + 1) % sides;
+        if (flip) index.push(pole, u, v); else index.push(pole, v, u);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Плоская пластина по контуру в плоскости XZ (крыло, гребень): outline —
+  // точки [x, z] по кругу, край сглаживается сплайном. Толщина — по Y.
+  function blade(outline, thickness = 0.03) {
+    const curve = new T.CatmullRomCurve3(outline.map(([x, z]) => new T.Vector3(x, z, 0)), true, 'catmullrom', 0.5);
+    const shape = new T.Shape(curve.getPoints(outline.length * 6).map(p => new T.Vector2(p.x, p.y)));
+    const bevel = thickness * 0.3;
+    const g = new T.ExtrudeGeometry(shape, {
+      depth: thickness - 2 * bevel, curveSegments: 1, bevelEnabled: true,
+      bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1
+    });
+    g.rotateX(PI / 2);
+    g.translate(0, thickness / 2 - bevel, 0);
+    g.deleteAttribute('uv');
     return g;
   }
 
@@ -79,7 +157,7 @@
       o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
       return o;
     }
-    return { root, group, mesh, ball, box, tube, ring, rod };
+    return { root, group, mesh, ball, box, tube, ring, rod, loft, blade };
   }
 
   // Соседние неподвижные детали одного материала рисуем за один вызов.
@@ -118,7 +196,7 @@
   // Мягкие отражения студийных окон на стёклах и эмали. Окружение строится
   // один раз на рендерер и не меняется вместе с картинкой звёздного неба.
   const environments = new WeakMap();
-  function light(scene, renderer) {
+  function environment(renderer) {
     renderer.physicallyCorrectLights = true;
     renderer.outputEncoding = T.sRGBEncoding;
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -145,7 +223,11 @@
       studio.children.forEach(o => o.material.dispose());
       environments.set(renderer, target);
     }
-    scene.environment = environments.get(renderer).texture;
+    return environments.get(renderer).texture;
+  }
+
+  function light(scene, renderer) {
+    scene.environment = environment(renderer);
     scene.add(new T.HemisphereLight(0xfffaff, 0x9eb7ed, 0.78));
     const sun = new T.DirectionalLight(0xfff3dd, 1.42);
     sun.position.set(-4, 6, 5);
@@ -188,6 +270,10 @@
   }
 
   const projection = { shuttle: 'top', orbiter: 'front' };
+  // Вид сверху на листе зеркален тому, что видит зритель, глядящий на спинку
+  // носом вверх. Насекомым леса развёртку зеркалим (сами они симметричны),
+  // и рисунок в сцене лежит как на бумаге: левое крыло слева.
+  const mirrored = Object.create(null);
   function build(name) {
     const root = new T.Group(), model = new T.Group();
     const animate = builders[name](toolkit(model));
@@ -199,6 +285,13 @@
     model.scale.setScalar(scale);
     model.position.copy(bounds.getCenter(new T.Vector3())).multiplyScalar(-scale);
     PaintedUV.applyPlanar(root, projection[name] || 'side');
+    if (mirrored[name]) {
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        const uv = o.geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+      });
+    }
     return { root, animate, faces: (windows[name] || []).map(faceCap) };
   }
 
@@ -405,8 +498,17 @@
   const previous = { rocket: 'nova', spaceship: 'shuttle', satellite: 'orbiter' };
   function stock(name) { return previous[name] || name; }
   window.SpaceModels = {
-    create, light, pose, stock,
-    register(list, glass) { Object.assign(builders, list); Object.assign(windows, glass); }
+    create, light, environment, pose, stock, loft, blade,
+    // extra — для моделей других миров: {colors, projection, poses, mirror}.
+    register(list, glass, extra) {
+      Object.assign(builders, list);
+      Object.assign(windows, glass);
+      if (!extra) return;
+      Object.assign(colors, extra.colors);
+      Object.assign(projection, extra.projection);
+      Object.assign(poses, extra.poses);
+      Object.assign(mirrored, extra.mirror);
+    }
   };
   SpaceModels.register({ nova, shuttle, orbiter }, {
     nova: [-1, 1].map(s => ({ c: [s * 0.481, 0, 0.093], r: [0.105, 0.189, 0.189], p: [s, 0, 0], up: [0, 1, 0], a: 1.2 })),

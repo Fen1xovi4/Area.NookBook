@@ -32,6 +32,8 @@
 <script src="../assets/painted-uv.js"></script>
 <script src="../assets/space/models.js"></script>
 <script src="../assets/space/extra.js"></script>
+<script src="../assets/forest/models.js"></script>
+<script src="../assets/dino/models.js"></script>
 <script>
 (function () {
   'use strict';
@@ -71,6 +73,7 @@
   //   front — [x, y], глубина z (футболист анфас)
   // В координатах box имена оставлены старые: Z — горизонталь листа,
   // Y — вертикаль, X — глубина. Для side это буквально так и было.
+  var BUILT = /^(space|forest|dino):/;
   var SHEET_AXES = { side: ['z', 'y', 'x'], top: ['x', 'z', 'y'], front: ['x', 'y', 'z'] };
 
   // spec: {projection, frame} из tools/model-sources.json.
@@ -466,9 +469,12 @@
       ];
     };
     var spanX = pr.box.maxX - pr.box.minX;
-    var paint = spec.url.startsWith('space:') ? new Uint8Array(SIZE * SIZE) : null;
+    // Модели, собранные кодом (космос, лес, динозавры): на листе белым
+    // остаются детали paint:*. Динозаврам рисуем ещё и линии внутри силуэта —
+    // ноги и лапы поверх тела, иначе профиль сливается в пятно.
+    var paint = BUILT.test(spec.url) ? new Uint8Array(SIZE * SIZE) : null;
     var depth = depthMap(pr.tris, pr.box, r.scale, paint);
-    var inner = paint ? [] : arcs(stepMask(depth, comp.mask, spanX * INNER.stepPart))
+    var inner = paint && !/^dino:/.test(spec.url) ? [] : arcs(stepMask(depth, comp.mask, spanX * INNER.stepPart))
       .map(function (path) { return rdp(path, 2.5).map(toModel); })
       .filter(function (line) {
         var len = 0;
@@ -553,7 +559,7 @@
   window.SIL = results;
 
   function loadModel(spec, done, failed) {
-    if (!spec.url.startsWith('space:')) return loader.load(spec.url, done, undefined, failed);
+    if (!BUILT.test(spec.url)) return loader.load(spec.url, done, undefined, failed);
     try { done({ scene: SpaceModels.create(spec.name).root }); }
     catch (err) { failed(err); }
   }

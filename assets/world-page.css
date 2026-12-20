@@ -129,6 +129,8 @@ body { background: #101013; }
   gap: 8px; padding: 8px 6px 10px;
   background: radial-gradient(ellipse at 50% 35%, #213b65, #0d1b32 80%);
 }
+.menu .forest-pack .packitem { background: radial-gradient(ellipse at 50% 35%, #3f7a45, #142e1c 80%); }
+.menu .dino-pack .packitem { background: radial-gradient(ellipse at 50% 35%, #8a6a3c, #2e2414 80%); }
 .menu .space-pack img, .menu .space-pack .ph { background: none; }
 .menu .space-pack .t { font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
 @media (max-width: 560px) {

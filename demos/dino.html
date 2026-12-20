@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Динозавры</title>
+<link rel="stylesheet" href="/assets/ui.css">
+<link rel="stylesheet" href="/assets/world-page.css">
+<style>
+  body { background: #9fd3ee; }
+  #samples {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    padding: 4px; background: #24351fe6; border: 1px solid #d9f0a05c;
+    border-radius: 32px; white-space: nowrap;
+  }
+  #samples button {
+    border: 0; border-radius: 25px; padding: 10px 16px; font: inherit;
+    font-weight: 600; cursor: pointer; color: var(--ink); background: transparent;
+  }
+  #samples button[aria-pressed="true"] { background: #c8ee6a; color: #1c2a12; }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading"></div>
+<div id="samples" hidden>
+  <button type="button" data-t="space.stock"></button>
+  <button type="button" data-t="space.painted"></button>
+</div>
+
+<!-- Пути абсолютные: страница отдаётся по /t/<id>, относительные сломались бы. -->
+<script src="/vendor/three.min.js"></script>
+<script src="/assets/i18n.js"></script>
+<script src="/vendor/qr.js"></script>
+<script src="/assets/fish-frame.js"></script>
+<script src="/assets/fish-thumbs.js"></script>
+<script src="/assets/painted-uv.js"></script>
+<script src="/assets/space/models.js"></script>
+<script src="/assets/space/preview.js"></script>
+<script src="/assets/dino/models.js"></script>
+<script src="/assets/dino/land.js"></script>
+<script src="/assets/dino/walk.js"></script>
+<script src="/assets/modal.js"></script>
+<script src="/assets/tank.js"></script>
+<script src="/assets/world-page.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const dinos = [];
+  const preview = !Tank.id && new URLSearchParams(location.search).has('preview');
+  let renderer, scene, camera, clock, land;
+  let firstAt = -1;      // когда пришёл первый динозавр: открывшие экран видят всех сразу на местах
+
+  function spawnPainted(item, info, tex, done) {
+    DinoWalk.create(info, tex, item.size, function (dino) {
+      const t = clock.elapsedTime;
+      if (firstAt < 0) firstAt = t;
+      dino.enter(camera, dinos, t, t - firstAt < 3);
+      scene.add(dino.root);
+      dinos.push(dino);
+      done(dino);
+    });
+  }
+
+  function removePainted(dino) {
+    scene.remove(dino.root);
+    const i = dinos.indexOf(dino);
+    if (i !== -1) dinos.splice(i, 1);
+    dino.dispose();
+  }
+
+  function init() {
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 420);
+    DinoLand.aim(camera, innerWidth / innerHeight);
+    clock = new THREE.Clock();
+
+    land = DinoLand.build(scene, renderer);
+    document.getElementById('loading').hidden = true;
+
+    if (!preview) {
+      WorldPage.attachShots(renderer, scene, camera, clock);
+      WorldPage.wantShot(3.5);
+    }
+    addEventListener('resize', function () {
+      DinoLand.aim(camera, innerWidth / innerHeight);
+      renderer.setSize(innerWidth, innerHeight);
+    });
+    animate();
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    DinoWalk.update(dinos, camera, t, dt);
+    land.update(t);
+    renderer.render(scene, camera);
+    if (!preview) WorldPage.tickShots(t);
+  }
+
+  // /demos/dino.html?preview — витрина без создания мира и запросов к его API.
+  if (preview) {
+    init();
+    fetch('/assets/coloring/manifest.json', { cache: 'no-cache' }).then(r => r.json()).then(manifest => {
+      let toys = manifest.fish.filter(f => f.world === 'dino');
+      // Пока листы не собраны, витрина показывает модели по списку из кода.
+      if (!toys.length) toys = DinoModels.kinds.map(name => ({ name }));
+      const repeat = Math.max(1, Number(new URLSearchParams(location.search).get('n')) || 1);
+      const picker = document.getElementById('samples');
+      const [stock, painted] = picker.children;
+      let shown;
+      function show(withArt) {
+        if (shown === withArt) return;
+        shown = withArt;
+        firstAt = -1;
+        dinos.slice().forEach(removePainted);
+        for (let k = 0; k < repeat; k++) {
+          toys.forEach((f, i) => spawnPainted({}, f, withArt ? SpacePreview.drawing(i + k) : null, () => {}));
+        }
+        stock.setAttribute('aria-pressed', String(!withArt));
+        painted.setAttribute('aria-pressed', String(withArt));
+      }
+      picker.hidden = false;
+      stock.onclick = () => show(false);
+      painted.onclick = () => show(true);
+      show(new URLSearchParams(location.search).has('art'));
+      window.DinoScene = { dinos, camera, scene, renderer };
+    }).catch(err => {
+      const loading = document.getElementById('loading');
+      loading.textContent = I18N.t('tank.crash', { msg: err.message });
+      loading.hidden = false;
+    });
+  } else {
+    WorldPage.boot({
+      world: 'dino',
+      counter: 'dinos',
+      hooks: { init, spawnPainted, removePainted }
+    });
+  }
+})();
+</script>
+</body>
+</html>

@@ -18,5 +18,16 @@
   { "name": "shuttle",    "title": "Космический шаттл",   "url": "space:shuttle",    "projection": "top",   "world": "space", "frame": "identity" },
   { "name": "orbiter",    "title": "Спутник",             "url": "space:orbiter",    "projection": "front", "world": "space", "frame": "identity" },
   { "name": "saucer",     "title": "Летающая тарелка",    "url": "space:saucer",     "projection": "side",  "world": "space", "frame": "identity" },
-  { "name": "station",    "title": "Космическая станция", "url": "space:station",    "projection": "side",  "world": "space", "frame": "identity" }
+  { "name": "station",    "title": "Космическая станция", "url": "space:station",    "projection": "side",  "world": "space", "frame": "identity" },
+  { "name": "butterfly", "title": "Бабочка", "url": "forest:butterfly", "projection": "top", "world": "forest", "frame": "identity" },
+  { "name": "swallowtail", "title": "Махаон", "url": "forest:swallowtail", "projection": "top", "world": "forest", "frame": "identity" },
+  { "name": "moth", "title": "Мотылёк", "url": "forest:moth", "projection": "top", "world": "forest", "frame": "identity" },
+  { "name": "darter", "title": "Стрекоза", "url": "forest:darter", "projection": "top", "world": "forest", "frame": "identity" },
+  { "name": "bumblebee", "title": "Шмель", "url": "forest:bumblebee", "projection": "top", "world": "forest", "frame": "identity" },
+  { "name": "ladybird", "title": "Божья коровка", "url": "forest:ladybird", "projection": "top", "world": "forest", "frame": "identity" },
+  { "name": "trex", "title": "Тираннозавр", "url": "dino:trex", "projection": "side", "world": "dino", "frame": "identity" },
+  { "name": "raptor", "title": "Велоцираптор", "url": "dino:raptor", "projection": "side", "world": "dino", "frame": "identity" },
+  { "name": "triceratops", "title": "Трицератопс", "url": "dino:triceratops", "projection": "side", "world": "dino", "frame": "identity" },
+  { "name": "stegosaurus", "title": "Стегозавр", "url": "dino:stegosaurus", "projection": "side", "world": "dino", "frame": "identity" },
+  { "name": "brachiosaurus", "title": "Брахиозавр", "url": "dino:brachiosaurus", "projection": "side", "world": "dino", "frame": "identity" }
 ]

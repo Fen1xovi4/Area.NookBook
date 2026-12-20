@@ -315,6 +315,8 @@
 <script src="/assets/painted-uv.js"></script>
 <script src="/assets/space/models.js"></script>
 <script src="/assets/space/extra.js"></script>
+<script src="/assets/forest/models.js"></script>
+<script src="/assets/dino/models.js"></script>
 <script src="/assets/fish-thumbs.js"></script>
 <!-- ёлка: в карточке готовая игрушка, а не вырезанный рисунок -->
 <script src="/assets/xmas/bake.js"></script>
@@ -369,8 +371,12 @@
   // Ёлка (meta.world 'xmas'): те же экраны, слова про игрушки — ключи с приставкой x (xadm.*)
   var XMAS = false;
   var XADM = ['adm.fish.count', 'adm.fish.del.title', 'adm.fish.del.painted', 'adm.empty', 'adm.empty.sub', 'adm.clear', 'adm.clear.title', 'adm.clear.text'];
+  // Космос, лес и динозавры: свои слова лежат под ключом с суффиксом мира.
+  var WORDED = { space: 'ships', forest: 'bugs', dino: 'dinos' };   // мир → счётчик обитателей
+  var BUILT = /^(space|forest|dino):/;                              // модель собирает код
   function adminKey(k) {
-    if (meta.world === 'space' && I18N.t(k + '.space') !== k + '.space') return k + '.space';
+    var wk = k + '.' + meta.world;
+    if (WORDED[meta.world] && I18N.t(wk) !== wk) return wk;
     return XMAS && XADM.indexOf(k) >= 0 ? 'x' + k : k;
   }
   function T(k, v) { return I18N.t(adminKey(k), v); }
@@ -383,7 +389,7 @@
   }
 
   function renderMeta() {
-    var ico = { aquarium: '🐠', space: '🚀', xmas: '🎄' }[meta.world] || '🐠';
+    var ico = { aquarium: '🐠', space: '🚀', xmas: '🎄', forest: '🦋', dino: '🦖' }[meta.world] || '🐠';
     document.getElementById('tank-name').textContent = ico + ' ' + meta.name;
     document.title = meta.name + ' — ' + I18N.t('adm.title');
   }
@@ -410,9 +416,9 @@
       if (!m) return;
       meta = m;
       // Меняем сами data-t, чтобы при переключении языка оставался тот же мир.
-      if (m.world === 'space') {
-        document.querySelector('[data-t="adm.print"]').href = '/print.html?world=space';
-        document.querySelector('#empty .big').textContent = '🚀';
+      if (WORDED[m.world]) {
+        document.querySelector('[data-t="adm.print"]').href = '/print.html?world=' + m.world;
+        document.querySelector('#empty .big').textContent = { space: '🚀', forest: '🦋', dino: '🦖' }[m.world];
         document.querySelectorAll('[data-t]').forEach(function (el) {
           el.setAttribute('data-t', adminKey(el.getAttribute('data-t')));
         });
@@ -658,7 +664,7 @@
         });
       });
     }
-    if (meta.world === 'space') render({});
+    if (WORDED[meta.world]) render({});
     else FishThumbs.withPack(render);
   }
 
@@ -686,7 +692,7 @@
     var img = card.querySelector('img');
     if (!img || item.type === 'pack') return;
     var model = manifestModels[item.kind];
-    if (!model || model.url.indexOf('space:') !== 0) return ornThumb(img, item, card);
+    if (!model || !BUILT.test(model.url)) return ornThumb(img, item, card);
     if (card._space) return;
     card._space = true;
     // Ждём обычную ленивую загрузку рисунка. Без WebGL он и останется в карточке.
@@ -938,7 +944,7 @@
       document.getElementById('empty').hidden = list.length > 0;
       document.getElementById('clearrow').hidden = !list.length;
       document.getElementById('count').textContent =
-        !list.length ? '' : meta.world === 'space' ? I18N.plural(list.length, 'ships') :
+        !list.length ? '' : WORDED[meta.world] ? I18N.plural(list.length, WORDED[meta.world]) :
           T('adm.fish.count', { n: list.length });
 
       list.slice().reverse().forEach(function (item) {

@@ -46,10 +46,10 @@ const STROKE_COLOR = '#8a8a8a';
 // eye — [z, y] в долях длины тела; null = посчитать автоматически.
 //
 // Необязательные поля (по умолчанию — аквариумная рыба из пака):
-//   world      — 'aquarium' | 'space' | 'xmas': в каком мире живёт вид
+//   world      — 'aquarium' | 'space' | 'forest' | 'dino': в каком мире живёт вид
 //   projection — 'side' | 'top' | 'front': какой стороной вид лежит на листе;
 //                та же пара осей у tools/silhouettes.html и PaintedUV
-//   model      — URL модели или ключ space:<имя> для SpaceModels
+//   model      — URL модели или ключ space:/forest:/dino:<имя> для SpaceModels
 //   legacy     — старые листы распознаются, но в новую подборку не попадают
 //   frame      — 'identity', если модель нормализована при конвертации
 //                (нос → +Z, спина → +Y) и эвристику осей надо пропустить
@@ -61,6 +61,8 @@ const STROKE_COLOR = '#8a8a8a';
 // │ codes.lock.json: при сдвиге генератор откажется работать.                │
 // └──────────────────────────────────────────────────────────────────────────┘
 const LANGS = ['ru', 'en', 'pl'];
+// Модель строится кодом (SpaceModels): на листе белые участки под рисунок.
+const BUILT = /^(space|forest|dino):/;
 const SPACE_HINT = {
   ru: 'Раскрась белые участки. Серые детали сохранят свой цвет.',
   en: 'Colour the white areas. Grey parts will keep their original colours.',
@@ -170,7 +172,34 @@ const SPECIES = [
   { name: 'spacewhale', len: 1, hidden: true, world: 'space', projection: 'side',  frame: 'identity', model: 'space:spacewhale',
     titles: { ru: 'Космический кит',      en: 'Space whale',     pl: 'Kosmiczny wieloryb' } },
   { name: 'astrobot',   len: 1, hidden: true, world: 'space', projection: 'front', frame: 'identity', model: 'space:astrobot',
-    titles: { ru: 'Робот-космонавт',      en: 'Astronaut robot', pl: 'Robot astronauta' } }
+    titles: { ru: 'Робот-космонавт',      en: 'Astronaut robot', pl: 'Robot astronauta' } },
+
+  // Лес: летающие насекомые, вид сверху (assets/forest/models.js). Имена не
+  // повторяют скрытые строки бывшего сада — у тех свои коды и свои силуэты.
+  { name: 'butterfly',   len: 1, world: 'forest', projection: 'top', frame: 'identity', model: 'forest:butterfly',
+    titles: { ru: 'Бабочка',              en: 'Butterfly',       pl: 'Motyl' } },
+  { name: 'swallowtail', len: 1, world: 'forest', projection: 'top', frame: 'identity', model: 'forest:swallowtail',
+    titles: { ru: 'Махаон',               en: 'Swallowtail',     pl: 'Paź królowej' } },
+  { name: 'moth',        len: 1, world: 'forest', projection: 'top', frame: 'identity', model: 'forest:moth',
+    titles: { ru: 'Мотылёк',              en: 'Moth',            pl: 'Ćma' } },
+  { name: 'darter',      len: 1, world: 'forest', projection: 'top', frame: 'identity', model: 'forest:darter',
+    titles: { ru: 'Стрекоза',             en: 'Dragonfly',       pl: 'Ważka' } },
+  { name: 'bumblebee',   len: 1, world: 'forest', projection: 'top', frame: 'identity', model: 'forest:bumblebee',
+    titles: { ru: 'Шмель',                en: 'Bumblebee',       pl: 'Trzmiel' } },
+  { name: 'ladybird',    len: 1, world: 'forest', projection: 'top', frame: 'identity', model: 'forest:ladybird',
+    titles: { ru: 'Божья коровка',        en: 'Ladybird',        pl: 'Biedronka' } },
+
+  // Динозавры: вид сбоку, нос вправо (assets/dino/models.js).
+  { name: 'trex',          len: 1, world: 'dino', projection: 'side', frame: 'identity', model: 'dino:trex',
+    titles: { ru: 'Тираннозавр',          en: 'Tyrannosaurus',   pl: 'Tyranozaur' } },
+  { name: 'raptor',        len: 1, world: 'dino', projection: 'side', frame: 'identity', model: 'dino:raptor',
+    titles: { ru: 'Велоцираптор',         en: 'Velociraptor',    pl: 'Welociraptor' } },
+  { name: 'triceratops',   len: 1, world: 'dino', projection: 'side', frame: 'identity', model: 'dino:triceratops',
+    titles: { ru: 'Трицератопс',          en: 'Triceratops',     pl: 'Triceratops' } },
+  { name: 'stegosaurus',   len: 1, world: 'dino', projection: 'side', frame: 'identity', model: 'dino:stegosaurus',
+    titles: { ru: 'Стегозавр',            en: 'Stegosaurus',     pl: 'Stegozaur' } },
+  { name: 'brachiosaurus', len: 1, world: 'dino', projection: 'side', frame: 'identity', model: 'dino:brachiosaurus',
+    titles: { ru: 'Брахиозавр',           en: 'Brachiosaurus',   pl: 'Brachiozaur' } }
 ];
 
 // Имя файла листа: русский лежит по старому адресу, остальные рядом с ним.
@@ -626,7 +655,9 @@ function buildSvg(fish, lang, paint) {
   parts.push(
     `  <path d="${d}" fill="${paint ? 'none' : '#fff'}" stroke="${STROKE_COLOR}" stroke-width="${STROKE}" stroke-linejoin="round"/>`
   );
-  for (const line of paint ? [] : finLines(pts).concat(inner)) {
+  // У моделей, собранных кодом, «плавников» нет; линии внутри силуэта (ноги
+  // динозавра поверх тела) приходят только из inner-fins.json.
+  for (const line of paint ? inner : finLines(pts).concat(inner)) {
     parts.push(`  <path d="${line}" fill="none" stroke="${FIN.color}" stroke-width="${FIN.width}" ` +
                `stroke-dasharray="${FIN.dash}" stroke-linecap="round" stroke-linejoin="round"/>`);
   }
@@ -654,7 +685,7 @@ function main() {
     process.exit(1);
   }
   for (const s of SPECIES) {
-    if (!s.hidden && s.model?.startsWith('space:') && !contours[s.name].paint?.length) {
+    if (!s.hidden && BUILT.test(s.model || '') && !contours[s.name].paint?.length) {
       throw new Error('В контурах ' + s.name + ' нет участков для раскрашивания.');
     }
   }

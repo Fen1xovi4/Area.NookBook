@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Модели, которые строятся кодом</title>
+<style>
+  body { margin: 0; padding: 16px; background: #26303c; color: #eaf6ff; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  figure { margin: 0; background: #3a4656; border-radius: 8px; overflow: hidden; }
+  figure img { width: 100%; display: block; }
+  figcaption { padding: 3px 8px; font-size: 12px; color: #b7c6d6; }
+</style>
+</head>
+<body>
+<!-- Смотровая для процедурных моделей (космос, лес, динозавры):
+     /tools/toy-view.html?names=butterfly,trex&t=1.5&art=1
+     names — виды через запятую (по умолчанию все с url «мир:имя» из
+     model-sources.json), t — момент анимации, art — с образцом раскраски.
+     Четыре кадра на модель: карточка, сбоку, сверху, спереди. -->
+<div id="grid"></div>
+<script src="../vendor/three.min.js"></script>
+<script src="../assets/fish-frame.js"></script>
+<script src="../assets/painted-uv.js"></script>
+<script src="../assets/space/models.js"></script>
+<script src="../assets/space/extra.js"></script>
+<script src="../assets/forest/models.js"></script>
+<script src="../assets/dino/models.js"></script>
+<script src="../assets/space/preview.js"></script>
+<script>
+(function () {
+  'use strict';
+  var q = new URLSearchParams(location.search);
+  var t = Number(q.get('t') || 0), art = q.has('art');
+  var W = 480, H = 360;
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setSize(W, H);
+  var scene = new THREE.Scene();
+  SpaceModels.light(scene, renderer);
+  var grid = document.getElementById('grid');
+
+  function shot(model, name, view) {
+    var root = model.root;
+    root.rotation.set(0, 0, 0);
+    if (view === 'карточка') SpaceModels.pose(root, name, t);
+    root.updateMatrixWorld(true);
+    var b = FishFrame.bounds(root);
+    var cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
+    var size;
+    if (view === 'сбоку') { cam.position.set(b.center.x - 6, b.center.y, b.center.z); size = [b.size.z, b.size.y]; }
+    else if (view === 'сверху') { cam.up.set(0, 0, 1); cam.position.set(b.center.x, b.center.y + 6, b.center.z); size = [b.size.x, b.size.z]; }
+    else { cam.position.set(b.center.x, b.center.y, b.center.z + 6); size = [b.size.x, b.size.y]; }
+    cam.lookAt(b.center);
+    var h = Math.max(size[1], size[0] * H / W) * 0.56;
+    cam.left = -h * W / H; cam.right = h * W / H; cam.top = h; cam.bottom = -h;
+    cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+    var fig = document.createElement('figure');
+    var img = document.createElement('img');
+    img.src = renderer.domElement.toDataURL('image/png');
+    var cap = document.createElement('figcaption');
+    cap.textContent = name + ' — ' + view;
+    fig.appendChild(img); fig.appendChild(cap);
+    grid.appendChild(fig);
+  }
+
+  fetch('/tools/model-sources.json').then(function (r) { return r.json(); }).then(function (list) {
+    var names = q.get('names') ? q.get('names').split(',') :
+      list.filter(function (m) { return /^[a-z]+:/.test(m.url); }).map(function (m) { return m.name; });
+    names.forEach(function (name, i) {
+      var tex = null;
+      if (art) { tex = SpacePreview.drawing(i); tex.encoding = THREE.sRGBEncoding; tex.flipY = true; }
+      var model = SpaceModels.create(name, tex);
+      if (t) model.update(t);
+      scene.add(model.root);
+      ['карточка', 'сбоку', 'сверху', 'спереди'].forEach(function (view) { shot(model, name, view); });
+      scene.remove(model.root);
+    });
+    window.VIEW_DONE = true;
+  });
+})();
+</script>
+</body>
+</html>

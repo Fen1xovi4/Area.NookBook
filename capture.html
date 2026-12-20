@@ -35,6 +35,8 @@
     body.space:not(.embed) h1 { font-size: 22px; }
   }
   body.space-preview > h1, body.space-preview > .sub { display: none; }
+  body.forest .stage3d { background: radial-gradient(ellipse at 50% 35%, #4f9455, #142e1c 80%); }
+  body.dino .stage3d { background: radial-gradient(ellipse at 50% 35%, #a9895a, #2e2414 80%); }
 
   /* Съёмка — тупиковый экран: без этой ссылки вернуться к аквариуму
      можно только кнопкой «назад» в браузере. */
@@ -221,6 +223,8 @@
 <script src="/assets/painted-uv.js"></script>
 <script src="/assets/space/models.js"></script>
 <script src="/assets/space/extra.js"></script>
+<script src="/assets/forest/models.js"></script>
+<script src="/assets/dino/models.js"></script>
 <script src="/assets/capture.js"></script>
 <!-- ёлка: превью игрушек теми же шейдерами, что на самой ёлке -->
 <script src="/assets/xmas/sheets.js"></script>
@@ -246,6 +250,9 @@
   // Одна страница снимает для всех миров; формулировки и лишние экраны
   // зависят от мира из meta. Пока он не приехал — аквариумные тексты.
   var WORLD = 'aquarium';
+  // Миры, где модель собирает код (SpaceModels): у них общий экран превью.
+  var BUILT = /^(space|forest|dino):/;
+  function builtWorld() { return WORLD === 'space' || WORLD === 'forest' || WORLD === 'dino'; }
 
   // Экран без тача — компьютер: снимать там нечем, съёмку уводим на
   // телефон через QR.
@@ -269,7 +276,7 @@
     document.title = I18N.t(wtKey('cap.title'));
     // Игрушке размер подбирает сама ёлка — ползунок ей не нужен.
     document.getElementById('size-row').hidden = WORLD === 'xmas';
-    if (WORLD === 'space') document.body.classList.add('space');
+    if (builtWorld()) document.body.classList.add('space', WORLD);
   }
 
   // Мир решает и чем распознавать листы, поэтому манифест ждёт это обещание.
@@ -585,7 +592,7 @@
     // после шара или гирлянды сцена была скрыта
     document.getElementById('stage3d').style.display = '';
     flat.hidden = true;
-    if (info && info.model && info.model.indexOf('space:') === 0) {
+    if (info && info.model && BUILT.test(info.model)) {
       spin.style.display = 'none';
       return showSpace(kind);
     }
@@ -674,7 +681,7 @@
   }
 
   function show(id) {
-    if (WORLD === 'space') document.body.classList.toggle('space-preview', id === 's-preview');
+    if (builtWorld()) document.body.classList.toggle('space-preview', id === 's-preview');
     if (P3.space && id !== 's-preview') {
       cancelAnimationFrame(P3.raf);
       dropPreview();

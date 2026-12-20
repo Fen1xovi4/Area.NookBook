@@ -6,7 +6,8 @@
 //
 // Нужны THREE, GLTFLoader и FishFrame — подключать после них.
 //
-//   FishThumbs.get({name, url}, cb)   — cb(dataURL | null); url — glTF или space:<вид>
+//   FishThumbs.get({name, url}, cb)   — cb(dataURL | null); url — glTF или
+//                                       space:/forest:/dino:<вид> (модель из кода)
 //   FishThumbs.painted(item, img, cb) — космос с рисунком из уже загруженного img
 //   FishThumbs.withPack(cb)           — cb(index), index[name] → модель,
 //                                       index.__list → весь список
@@ -40,7 +41,9 @@
       scene.add(key);
 
       camera = new THREE.PerspectiveCamera(35, W / H, 0.1, 100);
-      loader = new THREE.GLTFLoader();
+      // Страницам, где все модели собирает код (лес, динозавры), загрузчик
+      // glTF не нужен, и они его не подключают.
+      loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
       return renderer;
     }
 
@@ -95,11 +98,12 @@
       busy = true;
       var item = queue.shift();
       if (!setup()) return done(item, null);
-      if (item.url.indexOf('space:') === 0) {
+      if (/^(space|forest|dino):/.test(item.url)) {
         // Процедурные модели готовы синхронно. Даём меню отрисоваться между ними.
         requestAnimationFrame(function () { spaceThumb(item); });
         return;
       }
+      if (!loader) return done(item, null);
       loader.load(item.url, function (gltf) {
         var root = gltf.scene;
         // У скиннед-мешей сфера отсечения считается по позе привязки и часто

@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лес</title>
+<link rel="stylesheet" href="/assets/ui.css">
+<link rel="stylesheet" href="/assets/world-page.css">
+<style>
+  body { background: #14301c; }
+  #samples {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    padding: 4px; background: #12291ae6; border: 1px solid #c9f0a05c;
+    border-radius: 32px; white-space: nowrap;
+  }
+  #samples button {
+    border: 0; border-radius: 25px; padding: 10px 16px; font: inherit;
+    font-weight: 600; cursor: pointer; color: var(--ink); background: transparent;
+  }
+  #samples button[aria-pressed="true"] { background: #b9ee7a; color: #16280f; }
+  #samples .fly { margin-left: 5px; background: #2a4a2c; }
+  #samples .fly[aria-pressed="true"] { background: #ffc96a; }
+  @media (max-width: 400px) {
+    #samples button { padding: 10px 9px; font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading"></div>
+<div id="samples" hidden>
+  <button type="button" data-t="space.stock"></button>
+  <button type="button" data-t="space.painted"></button>
+  <button type="button" class="fly" data-t="space.flight" aria-pressed="false"></button>
+</div>
+
+<!-- Пути абсолютные: страница отдаётся по /t/<id>, относительные сломались бы. -->
+<script src="/vendor/three.min.js"></script>
+<script src="/assets/i18n.js"></script>
+<script src="/vendor/qr.js"></script>
+<script src="/assets/fish-frame.js"></script>
+<script src="/assets/fish-thumbs.js"></script>
+<script src="/assets/painted-uv.js"></script>
+<script src="/assets/space/models.js"></script>
+<script src="/assets/space/preview.js"></script>
+<script src="/assets/forest/models.js"></script>
+<script src="/assets/forest/flight.js"></script>
+<script src="/assets/forest/air.js"></script>
+<script src="/assets/modal.js"></script>
+<script src="/assets/tank.js"></script>
+<script src="/assets/world-page.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const FOV = 42, insects = [];
+  const preview = !Tank.id && new URLSearchParams(location.search).has('preview');
+  let flying = !preview;
+  let renderer, scene, camera, clock, air;
+  let firstAt = -1;      // когда прилетел первый: открывшие экран видят всех сразу в кадре
+
+  function spawnPainted(item, info, tex, done) {
+    ForestFlight.create(info, tex, item.size, function (insect) {
+      const t = clock.elapsedTime;
+      if (firstAt < 0) firstAt = t;
+      if (flying) insect.launch(camera, insects, t, t - firstAt < 3);
+      scene.add(insect.root);
+      insects.push(insect);
+      done(insect);
+    });
+  }
+
+  function removePainted(insect) {
+    scene.remove(insect.root);
+    const i = insects.indexOf(insect);
+    if (i !== -1) insects.splice(i, 1);
+    insect.dispose();
+  }
+
+  // ── фон ──────────────────────────────────────────────────────────────────
+  // Картинка из настроек (выбирается в админке) встаёт на scene.background
+  // в режиме cover. Пока её нет — мягкая зелень с бликами, чтобы экран не
+  // был пустым.
+  function glade() {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 512);
+    sky.addColorStop(0, '#bfe6a8');
+    sky.addColorStop(0.45, '#6fae5c');
+    sky.addColorStop(1, '#1f4a2a');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, 512, 512);
+    let seed = 77;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 46; i++) {
+      const x = rnd() * 512, y = rnd() * 400, r = 14 + rnd() * 46;
+      const spot = g.createRadialGradient(x, y, 0, x, y, r);
+      spot.addColorStop(0, 'rgba(255,255,210,0.22)');
+      spot.addColorStop(1, 'rgba(255,255,210,0)');
+      g.fillStyle = spot;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  let appliedBg;    // undefined = ещё не применяли
+
+  function setBackground(tex) {
+    if (scene.background && scene.background.isTexture) scene.background.dispose();
+    scene.background = tex;
+    fitBackground();
+  }
+
+  function applyBackground(url) {
+    if (url === appliedBg) return;
+    appliedBg = url;
+    if (!url) return setBackground(glade());
+    new THREE.TextureLoader().load(url, function (tex) {
+      if (appliedBg !== url) { tex.dispose(); return; }
+      tex.encoding = THREE.sRGBEncoding;
+      setBackground(tex);
+      if (!preview) WorldPage.wantShot(1);
+    });
+  }
+
+  function fitBackground() {
+    const tex = scene.background;
+    if (!tex || !tex.isTexture || !tex.image || !tex.image.width) return;
+    const screenAspect = innerWidth / innerHeight;
+    const imageAspect = tex.image.width / tex.image.height;
+    if (screenAspect > imageAspect) {
+      const ry = imageAspect / screenAspect;
+      tex.repeat.set(1, ry);
+      tex.offset.set(0, (1 - ry) / 2);
+    } else {
+      const rx = screenAspect / imageAspect;
+      tex.repeat.set(rx, 1);
+      tex.offset.set((1 - rx) / 2, 0);
+    }
+  }
+
+  // ── сцена ────────────────────────────────────────────────────────────────
+  function init() {
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(preview ? 10 : FOV, innerWidth / innerHeight, 0.1, 200);
+    camera.position.set(0, 0, 16);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    clock = new THREE.Clock();
+
+    // Свет: насекомые повёрнуты спинкой к зрителю, поэтому главный свет —
+    // со стороны камеры, сверху; сзади — тёплый контровой, как сквозь листву.
+    scene.environment = SpaceModels.environment(renderer);
+    renderer.toneMappingExposure = 0.9;
+    scene.add(new THREE.HemisphereLight(0xfffbe8, 0x8fae6a, 0.95));
+    const sun = new THREE.DirectionalLight(0xfff2d0, 1.9);
+    sun.position.set(-3, 7, 9);
+    const rim = new THREE.DirectionalLight(0xffe08a, 1.1);
+    rim.position.set(4, 3, -5);
+    scene.add(sun, rim);
+
+    applyBackground(null);
+    air = ForestAir.create(scene);
+    document.getElementById('loading').hidden = true;
+
+    if (!preview) {
+      WorldPage.attachShots(renderer, scene, camera, clock);
+      WorldPage.wantShot(3.5);
+    }
+    addEventListener('resize', function () {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      fitBackground();
+    });
+    animate();
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    if (flying) ForestFlight.update(insects, camera, t, dt);
+    else SpacePreview.arrange(insects, camera, t);
+    air.points.visible = flying;
+    air.update(dt, t, camera);
+    renderer.render(scene, camera);
+    if (!preview) WorldPage.tickShots(t);
+  }
+
+  // /demos/forest.html?preview — витрина без создания мира и запросов к его API.
+  if (preview) {
+    init();
+    applyBackground('/assets/backgrounds/forest-01.jpg');
+    fetch('/assets/coloring/manifest.json', { cache: 'no-cache' }).then(r => r.json()).then(manifest => {
+      let toys = manifest.fish.filter(f => f.world === 'forest');
+      // Пока листы не собраны, витрина показывает модели по списку из кода.
+      if (!toys.length) toys = ForestModels.kinds.map(name => ({ name }));
+      SpacePreview.start(toys, insects, spawnPainted, removePainted, enabled => {
+        flying = enabled;
+        camera.fov = flying ? FOV : 10;
+        camera.updateProjectionMatrix();
+        if (flying) insects.forEach((a, i) => a.launch(camera, insects.slice(0, i), clock.elapsedTime, true));
+      });
+      if (new URLSearchParams(location.search).has('fly')) document.querySelector('#samples .fly').click();
+      if (new URLSearchParams(location.search).has('art')) document.querySelectorAll('#samples button')[1].click();
+      window.ForestScene = { insects, camera, scene, renderer };
+    }).catch(err => {
+      const loading = document.getElementById('loading');
+      loading.textContent = I18N.t('tank.crash', { msg: err.message });
+      loading.hidden = false;
+    });
+  } else {
+    WorldPage.boot({
+      world: 'forest',
+      counter: 'bugs',
+      hooks: {
+        init, spawnPainted, removePainted,
+        onSettings: function (s) { applyBackground(s.backgroundUrl || null); }
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>

@@ -6,8 +6,8 @@
 
 ## Миры
 
-Три типа пространства, мир выбирается на главной при создании и записывается в
-`meta.json` (`world: aquarium|space|xmas`; нет поля = аквариум — все старые):
+Пять типов пространства, мир выбирается на главной при создании и записывается в
+`meta.json` (`world: aquarium|space|xmas|forest|dino`; нет поля = аквариум — все старые):
 
 - **aquarium** — `demos/realistic-tank.html` (живой прод-код, трогаем минимально).
   Лучи света с поверхности и взвесь в воде — отдельный слой `assets/tank-fx.js`
@@ -50,6 +50,40 @@
   Шейдеры эффектов (и здесь, и в аквариуме) пишем без расчёта на highp и
   без растущего времени: фазы сворачиваем в JS, как в `assets/xmas/water.js`.
   Проверка без сервера: `node --test tools/space.test.js`;
+- **forest** — `demos/forest.html` (добавлен 2026-12-20): бабочки и другие
+  летающие насекомые на фоне картинки (`assets/backgrounds/forest-*.jpg`,
+  выбор в админке, как в космосе). Шесть моделей (butterfly, swallowtail, moth,
+  darter, bumblebee, ladybird) строятся кодом в `assets/forest/models.js` на
+  том же движке `SpaceModels` (`register`), в манифесте `model: 'forest:<имя>'`,
+  лист — вид сверху (`top`). Имена не повторяют скрытые строки бывшего сада
+  (butterflymonarch, ladybug, bee, dragonfly…) — у тех свои коды меток.
+  Развёртка насекомых зеркальная (`mirror` в `register`): летят они спинкой к
+  зрителю, и без зеркала рисунок лёг бы наоборот, левое крыло на правое.
+  Полёт — `assets/forest/flight.js` (`ForestFlight`): у вида своя повадка
+  (порхание с планированием, рывки стрекозы, шмель вразвалку), слои глубины
+  как в космосе, цели выбираются подальше от соседей, встречные расходятся.
+  Пыльца в воздухе — `assets/forest/air.js`. Витрина: `/demos/forest.html?preview`.
+  Проверка: `node --test tools/forest.test.js`;
+- **dino** — `demos/dino.html` (добавлен 2026-12-20): динозавры **ходят по
+  земле и ничего не проходят насквозь** — это главное требование мира, его
+  стережёт `node --test tools/dino.test.js` (гонять после любой правки ходьбы
+  или расстановки). Пять моделей (trex, raptor, triceratops, stegosaurus,
+  brachiosaurus) — `assets/dino/models.js` (`DinoModels`: скелет ног `RIGS`,
+  обратная кинематика `reach`), в манифесте `model: 'dino:<имя>'`, лист сбоку.
+  Долина — `assets/dino/land.js` (`DinoLand`): препятствия `OBSTACLES` —
+  круги и капсулы (озеро, камни, пальмы, бревно, гнездо, кости), у каждого
+  точное расстояние до края (`nearest`); `SPOTS` — где пьют и пасутся.
+  Между любыми двумя препятствиями щель либо ≥ 4.2 (проходит самый крупный),
+  либо они стоят вплотную — иначе появятся запертые карманы (тест проверит).
+  Ходьба — `assets/dino/walk.js` (`DinoWalk`): поле = видимая в кадре земля ∩
+  арена, сетка 0.5; путь ищется «волной» от самого динозавра (другие
+  динозавры — тоже препятствия), цель выбирается только из достижимых
+  клеток; тело — три круга вдоль хребта, после шага — жёсткое расталкивание
+  (`settle`); стопы стоят на земле, пока нога не шагнёт. Новички входят
+  из-за края кадра и доходят до поля тем же поиском пути (`guest`). В толпе
+  и на узком экране все мельчают (`crowd`). Фона-картинки нет: сцена своя.
+  Камеру ставит `DinoLand.aim` — её же зовут тесты; менять только там.
+  Витрина: `/demos/dino.html?preview[&art][&n=3]`;
 - **xmas** — `demos/xmas.html`: ёлка подо льдом, игрушки приносят праздничные
   герои или рыбки. Сцена, модели и листы — из апстрима, с разрешения автора
   (в его публичном репо их нет), всё лежит в `assets/xmas/`.
@@ -57,7 +91,7 @@
   **не отправляем** (решение владельца), они живут локально и на сервере.
   Игрушки — обычные записи `fish`, предел свой (`AQUA_MAX_TOYS`, 150).
   Листы — в отдельном `assets/xmas/manifest.json`: коды меток частично
-  совпадают с космосом (и бывшим садом), **в общий список их складывать нельзя**,
+  совпадают с космосом, лесом, динозаврами (и бывшим садом), **в общий список их складывать нельзя**,
   наборы разводит `assets/xmas/sheets.js`. «Мои рыбки» носят игрушки через
   `/carriers`: экран видит токены, а не коды чужих аквариумов.
 
@@ -66,6 +100,16 @@
 в `data/trash-tanks` (`RETIRED_WORLDS` в server.js — не убирать, иначе
 worldOf() откроет их аквариумами). Их 7 строк в `SPECIES` остались с
 `hidden: true` — ради кодов меток, удалять нельзя.
+
+Новый мир прописывается в нескольких местах сразу (пропустишь одно — где-то
+останутся аквариумные слова или не оживёт лист): `server.js` (`WORLDS`,
+`WORLD_PAGES`, префикс фонов в `builtinWorld`), `index.html` (`WORLDS`,
+`COUNTERS`), `assets/i18n.js` (ключи с суффиксом `.<мир>` на трёх языках —
+образец `.forest`/`.dino`, плюс счётчик в `PLURALS`), `assets/world-page.js`
+(`HAS_PACK`, `HAS_BG`, `PACK_ICO`), `admin.html` (`WORDED`, `BUILT`),
+`capture.html` (`BUILT`, `builtWorld`), `print.html` (`known`),
+`assets/fish-thumbs.js`, `tools/make-coloring.js` и `tools/silhouettes.html`
+(`BUILT` и подключение скрипта моделей).
 
 `pageFor()` в server.js читает meta и отдаёт страницу мира. Новые страницы
 собраны на общих модулях: `assets/world-page.js` (меню/опросы/превью),
@@ -166,6 +210,11 @@ ssh deploy@157.173.97.19 'cd /srv/apps/area-nookbook \
    раскрашиваемые детали — материал `paint:<цвет>`; в `SPECIES` и
    `model-sources.json` — `model`/`url: 'space:<имя>'`, `frame: 'identity'`,
    плюс профиль полёта в `assets/space/flight.js` и поза в `models.js`.
+   Лес и динозавры — так же, в `assets/forest/models.js` и
+   `assets/dino/models.js` (ключи `forest:<имя>`, `dino:<имя>`; цвета, позы
+   карточек и проекцию передают третьим аргументом `register`); профиль —
+   в `forest/flight.js` или `dino/walk.js`, динозавру ещё ноги в `RIGS`.
+   Смотровая для таких моделей: `/tools/toy-view.html?names=a,b[&art=1]`.
 2. Ориентация: если модель не «нос → +Z, спина → +Y», повернуть
    `node tools/normalize-gltf.js <файл.gltf> <градусы> [x|y|z]` (ось по умолчанию Y;
    вертикальную ракету кладут поворотом 90 вокруг X) и в данных вида
@@ -187,8 +236,10 @@ ssh deploy@157.173.97.19 'cd /srv/apps/area-nookbook \
    `window.SIL_INNER` → `tools/inner-fins.json`)
 5. `node tools/make-coloring.js` — перегенерирует SVG-листы и `assets/coloring/manifest.json`.
    После — `git diff`: старые SVG обязаны остаться байт-в-байт.
-6. Прогнать `/tools/test-capture.html` и `/tools/test-capture.html?xmas` тем же способом (`window.TEST_RESULT`) — должно быть 0 провалов; для космоса ещё `node --test tools/space.test.js`
-7. `node tools/make-pdf.js` — пересобрать PDF для кнопки «Скачать PDF» (`assets/pdf/`)
+6. Прогнать `/tools/test-capture.html` и `/tools/test-capture.html?xmas` тем же способом (`window.TEST_RESULT`) — должно быть 0 провалов; ещё `node --test tools/space.test.js tools/forest.test.js tools/dino.test.js`
+7. `node tools/make-pdf.js` — пересобрать PDF для кнопки «Скачать PDF» (`assets/pdf/`);
+   `--only=forest,dino` — только названные миры, их листы и общий файл
+   (PDF лежат в git, остальные незачем перезаписывать)
 8. Атрибуцию новых моделей — в `CREDITS.md`.
 
 `tools/silhouettes.html`: модели без скелета (goldfish, barramundi) ориентируются

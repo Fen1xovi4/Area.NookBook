@@ -150,7 +150,7 @@ function titleOf(f) {
   return (f.titles && (f.titles[I18N.lang] || f.titles.ru)) || f.title;
 }
 
-// ?world=aquarium|space|xmas — листы одного мира: меню сцены передаёт
+// ?world=aquarium|space|xmas|forest|dino — листы одного мира: меню сцены передаёт
 // свой мир, чтобы в космосе не печатали рыб. Без параметра — все листы подряд.
 var WORLD = new URLSearchParams(location.search).get('world');
 
@@ -160,7 +160,8 @@ var PARAMS = new URLSearchParams(location.search);
 if (PARAMS.get('lang')) I18N.set(PARAMS.get('lang'));
 var PDF = PARAMS.has('pdf');
 if (WORLD && WORLD !== 'aquarium') {
-  if (WORLD === 'space') document.querySelector('[data-t="print.home"]').setAttribute('data-t', 'print.home.space');
+  var homeKey = 'print.home.' + WORLD;
+  if (I18N.t(homeKey) !== homeKey) document.querySelector('[data-t="print.home"]').setAttribute('data-t', homeKey);
   document.querySelector('[data-t="print.note2"]').setAttribute('data-t', 'print.note2.world');
   I18N.apply(document);
 }
@@ -170,7 +171,7 @@ if (WORLD && WORLD !== 'aquarium') {
 var pdfVer = '';
 function setPdf() {
   var a = document.getElementById('pdf');
-  var known = ['aquarium', 'space', 'xmas'].indexOf(WORLD) >= 0;
+  var known = ['aquarium', 'space', 'xmas', 'forest', 'dino'].indexOf(WORLD) >= 0;
   a.href = '/assets/pdf/' + (known ? WORLD : 'all') + '.' + I18N.lang + '.pdf' + pdfVer;
   a.download = I18N.t('print.pdf.file') +
     (known ? '-' + I18N.t('world.' + WORLD).toLowerCase().replace(/ /g, '-') : '') + '.pdf';

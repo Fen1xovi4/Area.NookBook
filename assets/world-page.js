@@ -41,9 +41,9 @@
   // ── разметка меню ─────────────────────────────────────────────────────────
   // Как в аквариуме, но без «покормить». «Готовый обитатель» и «фон» есть
   // не везде — эти два пункта показываются по табличкам ниже.
-  var HAS_PACK = { space: true, xmas: true };   // готовые: виды манифеста со своей текстурой
-  var HAS_BG = { space: true };    // фоны-картинки, как в аквариуме
-  var PACK_ICO = { space: '🚀', xmas: '🎄' };   // значок пункта и заглушка миниатюры
+  var HAS_PACK = { space: true, xmas: true, forest: true, dino: true };   // готовые: виды манифеста со своей текстурой
+  var HAS_BG = { space: true, forest: true };    // фоны-картинки, как в аквариуме
+  var PACK_ICO = { space: '🚀', xmas: '🎄', forest: '🦋', dino: '🦖' };   // значок пункта и заглушка миниатюры
   var FISH_ICO = { space: '🧑‍🚀' };              // космос: там не только удаляют, но и сажают пилота
 
   function menuHtml() {
@@ -422,7 +422,8 @@
     if (!names.length) return;   // манифест ещё в пути — заполним при следующем открытии
     packFilled = true;
     grid.textContent = '';
-    if (opts.world === 'space') grid.classList.add('space-pack');
+    // Модели, собранные кодом: крупные карточки на тёмной подложке своего мира.
+    if (/^(space|forest|dino)$/.test(opts.world)) grid.classList.add('space-pack', opts.world + '-pack');
     names.forEach(function (name) {
       var info = specs[name];
       var b = document.createElement('button');

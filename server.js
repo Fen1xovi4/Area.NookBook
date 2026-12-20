@@ -21,7 +21,7 @@
 //
 // Общее для всех пространств:
 //   POST   /api/tanks {name, password?, world?} — создать → {id, name, created, world, password};
-//                           world: aquarium (по умолчанию) | space | xmas,
+//                           world: aquarium (по умолчанию) | space | xmas | forest | dino,
 //                           выбирается один раз и не меняется
 //   GET    /api/pack                  — покупные модели рыб [{name, title, url}]
 //
@@ -277,7 +277,7 @@ function publicMeta(m) {
 // ── миры ───────────────────────────────────────────────────────────────────
 // Тип пространства выбирается при создании и больше не меняется. Старые
 // meta.json поля world не имеют — они аквариумы, как и всё, что было до миров.
-const WORLDS = ['aquarium', 'space', 'xmas'];
+const WORLDS = ['aquarium', 'space', 'xmas', 'forest', 'dino'];
 
 // Сад и футбол из игры убраны (2026-12). Их пространства уезжают в корзину
 // при старте, как при обычном удалении: иначе worldOf() счёл бы их
@@ -706,11 +706,11 @@ function readDirSafe(dir) {
 }
 
 // Встроенные фоны делятся по мирам именем файла: space-* — космос,
-// остальное — аквариум (все старые фоны без префикса). Подводный риф
+// forest-* — лес, остальное — аквариум (все старые фоны без префикса). Подводный риф
 // в космосе и звёзды в аквариуме одинаково нелепы, поэтому чужие миры не видны
 // ни в выборе админки, ни в randomBackground().
 function builtinWorld(name) {
-  const m = /^(space)-/.exec(name);
+  const m = /^(space|forest)-/.exec(name);
   return m ? m[1] : 'aquarium';
 }
 
@@ -1390,7 +1390,7 @@ function handleApi(req, res, url) {
       };
       writeData(t.meta, JSON.stringify(meta));
       // Новое пространство сразу с картинкой: какая достанется — дело
-      // случая. У ёлки своих фонов нет — она остаётся без картинки.
+      // случая. У ёлки и динозавров сцена своя — они остаются без картинки.
       const background = randomBackground(world);
       if (background) {
         writeSettings(t, { background });
@@ -1419,7 +1419,9 @@ function handleApi(req, res, url) {
 const WORLD_PAGES = {
   aquarium: 'demos/realistic-tank.html',
   space: 'demos/space.html',
-  xmas: 'demos/xmas.html'
+  xmas: 'demos/xmas.html',
+  forest: 'demos/forest.html',
+  dino: 'demos/dino.html'
 };
 
 function pageFor(url) {
