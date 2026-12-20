@@ -233,3 +233,46 @@ test('Глубина остаётся в своём слое, размер с л
   const ratio = (big.scale / Flight.profiles[big.kind].size) / (small.scale / Flight.profiles[small.kind].size);
   assert.ok(ratio > 1.6 && ratio < 2, 'размер с листа: ' + ratio);
 });
+
+test('Arrival, landing and takeoff return the insect to normal flight', () => {
+  seed(38);
+  const cam = camera(9/16), list = flock(1), a = list[0];
+  a.launch(cam,[],1,false);
+  a.arrival = 1;
+  a.z = -16;
+  for (let frame=1;frame<=320;frame++) {
+    const t = 1+frame/20;
+    if (frame===160) a.rest = {x:1,y:-3,z:-5,until:t+5};
+    Flight.update(list,cam,t,.05);
+    if (frame===90) assert.ok(Math.abs(a.x)<.2 && a.z>6);
+    if (frame===230) {
+      assert.equal(a.settled,1);
+      assert.ok(a.root.position.distanceTo(new THREE.Vector3(1,-3,-5))<.05);
+    }
+    assert.ok(Number.isFinite(a.root.quaternion.w));
+  }
+  assert.equal(a.rest,null);
+  assert.equal(a.arrival,null);
+  assert.ok(a.power>.2);
+});
+
+test('Изгиб крыльев независим у двух бабочек, пролёт заканчивается возвращением в лес', () => {
+  seed(115);
+  const a = flock(1)[0], b = flock(1)[0], cam = camera(16/9);
+  a.launch(cam,[],0,true);
+  b.launch(cam,[a],0,true);
+  a.animate(0);
+  b.animate(.25);
+  assert.notEqual(a.parts.wingR.userData.flex.value,b.parts.wingR.userData.flex.value);
+  assert.equal(a.wingMaterials.length,4);
+  a.passAt = 1;
+  let closest = -Infinity;
+  for (let i=0;i<300;i++) {
+    Flight.update([a,b],cam,i/20,.05);
+    closest = Math.max(closest,a.z);
+  }
+  assert.ok(closest>7);
+  assert.ok(a.z<=Flight.Z_MID+Flight.Z_HALF+.1);
+  a.dispose();
+  b.dispose();
+});

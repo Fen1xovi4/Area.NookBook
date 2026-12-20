@@ -67,6 +67,20 @@
     if (!mats[name]) {
       mats[name] = new T.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: 0, envMapIntensity: 0.18 }, extra));
       mats[name].color.convertSRGBToLinear();
+      if (['bark','trunk','rock'].includes(name)) {
+        mats[name].onBeforeCompile = shader => {
+          shader.vertexShader = 'varying vec3 surface;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>', '#include <begin_vertex>\n surface = position;');
+          shader.fragmentShader = 'varying vec3 surface;\n'+shader.fragmentShader.replace(
+            '#include <color_fragment>',`
+              #include <color_fragment>
+              vec3 p = surface;
+              float cut = sin(p.x*66.+p.z*55.+1.6*sin(p.y*8.+p.z*21.));
+              float ring = sin(p.y*29.+.45*sin(p.x*13.));
+              diffuseColor.rgb *= .93+.12*cut+.08*ring+.06*sin(145.*p.z+cut);
+            `);
+        };
+      }
     }
     return mats[name];
   }
@@ -74,31 +88,6 @@
   function shade(o, cast = true, receive = true) {
     o.traverse(m => { if (m.isMesh) { m.castShadow = cast; m.receiveShadow = receive; } });
     return o;
-  }
-
-  // Земля: пятна травы и песка. Рисунок замкнут по краям, чтобы повторяться.
-  function groundTexture() {
-    const size = 1024, c = document.createElement('canvas');
-    c.width = c.height = size;
-    const g = c.getContext('2d'), rnd = mulberry(20261220);
-    g.fillStyle = '#9db45c';
-    g.fillRect(0, 0, size, size);
-    const blot = (x, y, r, color) => {
-      for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
-        const grad = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
-        grad.addColorStop(0, color); grad.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
-        g.fillStyle = grad;
-        g.beginPath(); g.arc(x + dx, y + dy, r, 0, 2 * PI); g.fill();
-      }
-    };
-    for (let i = 0; i < 70; i++) blot(rnd() * size, rnd() * size, 60 + rnd() * 150, i % 3 ? 'rgba(126,163,74,0.5)' : 'rgba(214,196,128,0.55)');
-    for (let i = 0; i < 260; i++) blot(rnd() * size, rnd() * size, 6 + rnd() * 16, i % 2 ? 'rgba(98,140,60,0.5)' : 'rgba(184,196,104,0.5)');
-    const tex = new T.CanvasTexture(c);
-    tex.wrapS = tex.wrapT = T.RepeatWrapping;
-    tex.repeat.set(7, 7);
-    tex.encoding = T.sRGBEncoding;
-    tex.anisotropy = 4;
-    return tex;
   }
 
   function rock(o) {
@@ -134,14 +123,22 @@
 
   // Лист пальмы: длинная пластина, выгнутая дугой вниз.
   function frond(length, width) {
-    const n = 9, pts = [];
-    for (let i = 0; i <= n; i++) { const k = i / n; pts.push([k * length, Math.sin(k * PI) * width * (1 - 0.35 * k)]); }
-    for (let i = n; i >= 0; i--) { const k = i / n; pts.push([k * length, -Math.sin(k * PI) * width * (1 - 0.35 * k)]); }
-    const g = SpaceModels.blade(pts, 0.05), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const k = p.getX(i) / length;
-      p.setY(i, p.getY(i) + 0.28 * length * Math.sin(k * 1.2) - 0.62 * length * k * k);
+    const pos = [], index = [];
+    // A rib down the centre and separate, drooping pairs of leaflets.
+    for (let i=0;i<24;i++) {
+      const k = i/24, x = length*k, y = length*(.46*k-.83*k*k);
+      const w = width*(.16+Math.sin(k*PI))*(1-.32*k);
+      for (const sign of [-1,1]) {
+        const a = pos.length/3;
+        pos.push(x,y,0, x+.08*length,y+.025-.1*k,0,
+          x+.12*length,y-.24*w-.12*k,w*sign,
+          x+.055*length,y-.32*w,w*.9*sign);
+        index.push(a,a+1,a+2,a,a+2,a+3);
+      }
     }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setIndex(index);
     g.computeVertexNormals();
     return g;
   }
@@ -161,7 +158,7 @@
     for (let i = 0; i < 9; i++) {
       const m = new T.Mesh(leaf, mat(i % 2 ? 'frond' : 'frond2', i % 2 ? '#4f9a45' : '#63ad4c', 0.8, { side: T.DoubleSide }));
       m.rotation.set(0, i * 2 * PI / 9 + rnd() * 0.3, (rnd() - 0.5) * 0.25, 'YZX');
-      m.scale.setScalar(0.85 + rnd() * 0.3);
+      m.scale.setScalar(0.78 + rnd() * 0.52);
       crown.add(m);
     }
     for (let i = 0; i < 3; i++) {
@@ -197,6 +194,11 @@
     const angle = Math.atan2(o.b[1] - o.a[1], o.b[0] - o.a[0]);
     const oval = (rx, rz, y, m) => {
       const mesh = new T.Mesh(new T.CircleGeometry(1, 48), m);
+      const pos = mesh.geometry.attributes.position;
+      for (let i=1;i<pos.count;i++) {
+        const r = 1+.044*Math.cos(i*PI/6)+.035*Math.sin(i*PI/3);
+        pos.setXY(i,pos.getX(i)*r,pos.getY(i)*r);
+      }
       mesh.rotation.x = -PI / 2;
       mesh.scale.set(rx, rz, 1);
       mesh.position.y = y;
@@ -206,8 +208,20 @@
     };
     // Берег шире запретной зоны не делаем: вода — это и есть препятствие.
     oval(half + o.r - 0.1, o.r - 0.1, 0.012, mat('shore', '#d8c48c', 0.95));
-    const water = oval(half + o.r - 0.45, o.r - 0.45, 0.03, mat('water', '#3f9fd0', 0.12, { envMapIntensity: 1.3, metalness: 0.1 }));
-    oval((half + o.r) * 0.5, o.r * 0.42, 0.036, mat('deep', '#2f7fb8', 0.1, { envMapIntensity: 1.3, transparent: true, opacity: 0.7 }));
+    const water = oval(half + o.r - 0.45, o.r - 0.45, 0.03, mat('water', '#288d89', 0.26, { envMapIntensity: 1.3, metalness: 0.1 }));
+    if (!water.material.normalMap) {
+      const data = new Uint8Array(128*128*4);
+      for (let i=0;i<128*128;i++) {
+        const x = (i%128)*PI/64, y = Math.floor(i/128)*PI/64;
+        data.set([128+16*Math.sin(6*x+9*y),128+26*Math.cos(21*y+2*Math.sin(x*5)),250,255],i*4);
+      }
+      const map = new T.DataTexture(data,128,128,T.RGBAFormat);
+      map.wrapS = map.wrapT = T.RepeatWrapping;
+      map.minFilter = map.magFilter = T.LinearFilter;
+      water.material.normalScale.set(.38,.38);
+      map.needsUpdate = true;
+      water.material.normalMap = map;
+    }
     const rnd = mulberry(42);
     for (let i = 0; i < 5; i++) {
       const pad = new T.Mesh(new T.CircleGeometry(0.24 + rnd() * 0.12, 14, 0.4, 5.6), mat('lily', '#58a84a', 0.7));
@@ -333,23 +347,34 @@
 
   function farPlan(scene) {
     const group = new T.Group(), rnd = mulberry(77);
-    // Гряда гор по горизонту: конусы с туманом по дальности.
+    // Layered ridges behind the valley.
     const far = (color) => { const m = new T.MeshBasicMaterial({ color, fog: false }); m.color.convertSRGBToLinear(); return m; };
     for (let i = 0; i < 16; i++) {
       const x = -150 + i * 20 + rnd() * 12, h = 12 + rnd() * 20, z = -120 - rnd() * 25;
-      const m = new T.Mesh(new T.ConeGeometry(h * (1.1 + rnd() * 0.5), h, 7), far(i % 2 ? '#9fc3cf' : '#aecdd3'));
+      const ridge = new T.SphereGeometry(1,32,18);
+      const points = ridge.attributes.position;
+      for (let j=0;j<points.count;j++) {
+        const u=points.getX(j), v=points.getY(j);
+        points.setXYZ(j,u*h*1.35,h*(v*(.83+.08*Math.sin(u*11+i)+.03*Math.sin(u*35))- .52),points.getZ(j)*h*.55);
+      }
+      const m = new T.Mesh(ridge, far(i%2 ? '#8bb6b8' : '#9ec4c6'));
       m.position.set(x, h / 2 - 1, z);
-      m.rotation.y = rnd() * 3;
+      m.rotation.y = rnd()*.6;
       group.add(m);
     }
-    // Вулкан: усечённый конус с жерлом и столбом дыма.
+    // Fluted volcanic slope and drifting smoke.
     const volcano = new T.Group();
-    const cone = new T.Mesh(new T.CylinderGeometry(3.4, 21, 19, 18, 1, true), far('#8b7f86'));
+    const slope = new T.CylinderGeometry(3.4,26,19,64,18,true);
+    const p = slope.attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const u = (9.5-p.getY(i))/19, a = Math.atan2(p.getX(i),p.getZ(i));
+      const r = 3.4 + (12*u+11*u*u)*(1+.12*Math.sin(a*9)+.06*Math.sin(a*23+u*5));
+      p.setXYZ(i,r*Math.sin(a),p.getY(i),r*Math.cos(a));
+    }
+    const cone = new T.Mesh(slope, far('#789699'));
     cone.position.y = 9.5;
     volcano.add(cone);
-    const ash = new T.Mesh(new T.CylinderGeometry(3.5, 7.2, 4, 18, 1, true), far('#6f6168'));
-    ash.position.y = 17.05;
-    volcano.add(ash);
+
     // Жерло светится: край видно снизу как рыжую кромку.
     const lava = new T.Mesh(new T.CylinderGeometry(3.3, 3.5, 0.7, 18), far('#ff8a3c'));
     lava.position.y = 19.1;
@@ -372,73 +397,8 @@
       group.add(c);
       clouds.push(c);
     }
-    // Дальние заросли за ареной: пальмы и кусты без теней.
-    const leaf = frond(3.1, 0.5);
-    for (let i = 0; i < 26; i++) {
-      const x = -46 + i * 3.7 + rnd() * 2.5, z = -19 - rnd() * 16;
-      if (Math.abs(x) < 5 && z > -24) continue;
-      const tree = new T.Group(), h = 5 + rnd() * 4;
-      const trunk = new T.Mesh(new T.CylinderGeometry(0.16, 0.3, h, 7), mat('trunk'));
-      trunk.position.y = h / 2;
-      tree.add(trunk);
-      for (let k = 0; k < 7; k++) {
-        const m = new T.Mesh(leaf, mat(k % 2 ? 'frond' : 'frond2'));
-        m.position.y = h;
-        m.rotation.set(0, k * 0.9 + rnd(), 0, 'YZX');
-        tree.add(m);
-      }
-      tree.position.set(x, 0, z);
-      group.add(tree);
-    }
-    for (let i = 0; i < 34; i++) {
-      const bush = new T.Mesh(new T.IcosahedronGeometry(1, 1), mat(i % 2 ? 'bush' : 'bush2', i % 2 ? '#5f9d48' : '#74ad52', 0.9, { flatShading: true }));
-      const s = 1.2 + rnd() * 1.8;
-      bush.scale.set(s * 1.5, s, s * 1.2);
-      bush.position.set(-52 + rnd() * 104, s * 0.3, -17 - rnd() * 22);
-      group.add(bush);
-    }
     scene.add(group);
-    return { smoke, clouds };
-  }
-
-  // Низкая зелень на арене — папоротники и трава. Это не препятствия:
-  // они не выше щиколотки, динозавры идут прямо по ним.
-  function meadow(scene) {
-    const rnd = mulberry(909), group = new T.Group();
-    const blade = SpaceModels.blade([[0, -0.05], [0.25, -0.07], [0.6, 0], [0.25, 0.07], [0, 0.05]], 0.02);
-    const fern = new T.Group();
-    for (let i = 0; i < 7; i++) {
-      const m = new T.Mesh(blade, mat('fern', '#3f8f3f', 0.85, { side: T.DoubleSide }));
-      m.rotation.set(0, i * 0.9, 0.32, 'YZX');
-      fern.add(m);
-    }
-    for (let i = 0; i < 90; i++) {
-      const x = -17 + rnd() * 34, z = -13 + rnd() * 21;
-      if (nearest(x, z) < 0.25) continue;
-      const f = fern.clone();
-      f.position.set(x, 0.02, z);
-      f.scale.setScalar(0.5 + rnd() * 0.5);
-      f.rotation.y = rnd() * 6.28;
-      group.add(f);
-    }
-    // Цветы у мест, где пасутся.
-    for (const spot of SPOTS) {
-      if (spot.kind !== 'graze') continue;
-      for (let i = 0; i < 9; i++) {
-        const x = spot.to[0] + (rnd() - 0.5) * 2.6, z = spot.to[1] + (rnd() - 0.5) * 2;
-        if (nearest(x, z) < 0.2) continue;
-        const f = fern.clone();
-        f.position.set(x, 0.02, z);
-        f.scale.setScalar(0.8 + rnd() * 0.5);
-        f.rotation.y = rnd() * 6.28;
-        group.add(f);
-        const bud = new T.Mesh(new T.SphereGeometry(0.09, 8, 6), mat(i % 2 ? 'bud' : 'bud2', i % 2 ? '#ff7fa8' : '#ffd84a', 0.6));
-        bud.position.set(x, 0.16, z);
-        group.add(bud);
-      }
-    }
-    shade(group, false, true);
-    scene.add(group);
+    return { smoke, clouds, group };
   }
 
   function build(scene, renderer) {
@@ -446,7 +406,7 @@
     renderer.toneMappingExposure = 0.9;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
-    scene.fog = new T.Fog(new T.Color('#f1e3bd').convertSRGBToLinear(), 34, 150);
+    scene.fog = new T.Fog(new T.Color('#bbdacc').convertSRGBToLinear(), 7, 33);
     scene.background = new T.Color('#9fd3ee').convertSRGBToLinear();
     scene.add(sky());
 
@@ -454,7 +414,8 @@
     const sun = new T.DirectionalLight(0xfff0d2, 2.6);
     sun.position.set(-14, 22, 12);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const resolution = Math.min(innerWidth,innerHeight)<600 && devicePixelRatio>1 ? 1024 : 2048;
+    sun.shadow.mapSize.set(resolution, resolution);
     const cam = sun.shadow.camera;
     cam.left = -24; cam.right = 24; cam.top = 22; cam.bottom = -16; cam.near = 4; cam.far = 70;
     sun.shadow.bias = -0.0006;
@@ -463,28 +424,53 @@
     scene.add(sun, sun.target);
     sun.target.position.set(0, 0, -3);
 
-    const ground = new T.Mesh(new T.PlaneGeometry(420, 420),
-      new T.MeshStandardMaterial({ map: groundTexture(), roughness: 1, metalness: 0, envMapIntensity: 0.1 }));
-    ground.material.map.repeat.set(26, 26);
-    ground.rotation.x = -PI / 2;
-    ground.receiveShadow = true;
-    scene.add(ground);
-
-    const palms = [];
-    let water = null;
-    for (const o of OBSTACLES) {
-      const node = makers[o.kind](o);
-      shade(node, o.kind !== 'pond');
-      scene.add(node);
-      if (node.userData.crown) palms.push(node.userData.crown);
-      if (node.userData.water) water = node.userData.water;
+    const trail = NatureTrail.create(scene, false);
+    const plots = [], palms = [];
+    let water;
+    for (let i = 0; i < 2; i++) {
+      const plot = new T.Group();
+      plots.push(plot);
+      scene.add(plot);
+      for (const o of OBSTACLES) {
+        const node = makers[o.kind](o);
+        shade(node, o.kind !== 'pond');
+        plot.add(node);
+        if (node.userData.crown) palms.push(node.userData.crown);
+        if (node.userData.water) water = node.userData.water;
+      }
     }
-    meadow(scene);
     const far = farPlan(scene);
+    const dust = new T.BufferGeometry(), seeds = new Float32Array(180*3);
+    const rnd = mulberry(116);
+    for (let i=0;i<seeds.length;i++) seeds[i]=rnd();
+    const drift = new T.BufferAttribute(seeds.slice(),3);
+    dust.setAttribute('position',drift);
+    const motes = new T.Points(dust,new T.PointsMaterial({
+      map:puffTexture(), color:0xffe6a1, size:.055, opacity:.7,
+      depthWrite:false, transparent:true, blending:T.AdditiveBlending
+    }));
+    motes.frustumCulled=false;
+    scene.add(motes);
 
     // Время сворачиваем в фазы здесь, в JS: шейдерам и спрайтам не нужен
     // растущий счётчик.
-    function update(t) {
+    function update(t, camera, dt) {
+      const eye = camera.position.z;
+      trail.move(camera.userData.rebase, t, eye);
+      plots.forEach((plot,i) => {
+        plot.position.z = i * 32 + 64 * Math.floor((eye + 15 - i * 32) / 64);
+      });
+      for (let i=0;i<drift.count;i++) {
+        const x=seeds[3*i]*24-12, y=seeds[3*i+1]*5;
+        const z=seeds[3*i+2]*24;
+        drift.setXYZ(i,x+.55*Math.sin(t*.6+z),y+.32*Math.sin(t+x),eye-24+((z+camera.userData.rebase-eye+48)%24));
+      }
+      drift.needsUpdate=true;
+      sun.position.z = eye + 4;
+      sun.target.position.z = eye - 11;
+      far.group.position.z = eye;
+      // The ripple map repeats: keep the offset in 0…1 for GPUs without highp.
+      water.material.normalMap.offset.set(t*.023 % 1, t*.015 % 1);
       palms.forEach((crown, i) => {
         crown.rotation.z = 0.035 * Math.sin(t * 0.7 + i * 2.1);
         crown.rotation.x = 0.03 * Math.sin(t * 0.53 + i);
@@ -497,19 +483,23 @@
         s.material.opacity = 0.75 * Math.sin(life * PI) * (1 - 0.3 * life);
       });
       far.clouds.forEach(c => {
-        c.position.x += c.userData.drift * 0.016;
+        c.position.x += c.userData.drift * dt;
         if (c.position.x > 170) c.position.x = -170;
       });
-      if (water) water.material.envMapIntensity = 1.2 + 0.25 * Math.sin(t * 0.9);
+      water.material.envMapIntensity = 1.2 + 0.25 * Math.sin(t * 0.9);
     }
     return { update, sun };
   }
 
-  // Камера смотрит на долину сверху-спереди: внизу кадра — передний край
-  // поля, выше — дальние заросли, горы и небо. На узком экране (телефон
-  // стоймя) раскрываем угол, иначе поле сжимается в коридор шириной с одного
-  // динозавра.
-  function aim(camera, aspect) {
+  // The wide, fixed view defines navigation bounds independently of the tour.
+  function aim(camera, aspect, walking = false) {
+    if (walking) {
+      camera.aspect = aspect;
+      camera.near = .08;
+      camera.fov = aspect<1 ? 68 : 54;
+      camera.updateProjectionMatrix();
+      return;
+    }
     camera.aspect = aspect;
     camera.fov = 2 * Math.atan(Math.min(0.65, Math.max(0.364, 0.34 / aspect))) * 180 / PI;
     camera.position.set(0, 9, 20);
@@ -518,8 +508,47 @@
     camera.updateMatrixWorld();
   }
 
+  // Simulation stays in local coordinates. Wrap only once a model has
+  // passed completely behind the viewer, out of sight in the next valley.
+  function tour(camera, field) {
+    let distance = 0, yaw = 0, pitch = -.045, pace = .85, watching;
+    function update(dinos,t,dt) {
+      const z = 12 - (distance % 32), x = NatureTrail.path(z);
+      let focus = null, best = Infinity;
+      for (const d of dinos) {
+        if (d.lap === undefined) d.lap = Math.ceil((distance+d.z-16)/32);
+        if (distance + d.z - 32*d.lap > 16) d.lap++;
+        const dz = 12-distance-d.z+32*d.lap;
+        const dx = d.x-x;
+        d.viewer = {x, z:d.z+dz};
+        const score = Math.abs(dz-9)+Math.abs(dx)*.8 - (d.welcome>t ? 10 : 0) - (watching===d ? 1.8 : 0);
+        if (dz>(watching===d ? 2.6 : 4) && dz<24 && score<best && Math.abs(dx)<dz*.86) {
+          focus = d; best = score;
+        }
+      }
+      watching = focus;
+      // In portrait, lead a crossing animal so its face stays in view.
+      const lead = focus ? focus.scale*(camera.aspect<1 ? .69 : .22) : 0;
+      const turn = focus ? Math.atan2(focus.x-x+lead*Math.sin(focus.heading),
+        focus.viewer.z-focus.z-lead*Math.cos(focus.heading)) : 0;
+      yaw += (Math.max(-.46,Math.min(.46,turn)) - yaw)*(1-Math.exp(-dt*1.4));
+      pace += ((focus && best<4 ? .42 : .95)-pace)*(1-Math.exp(-dt*2));
+      // Keep the head of a nearby long-neck in view as it passes.
+      const lift = focus && focus.kind==='brachiosaurus' ? .16 : -.045;
+      pitch += (lift-pitch)*(1-Math.exp(-dt*1.25));
+      camera.userData.rebase = 32*Math.floor(distance/32);
+      distance += pace*dt;
+      camera.position.set(x,1.58+.035*Math.sin(distance*4),z);
+      camera.rotation.set(pitch,-yaw,0,'YXZ');
+      camera.updateMatrixWorld();
+      DinoWalk.update(dinos,field,t,dt);
+      for (const d of dinos) d.root.position.z += z-d.viewer.z;
+    }
+    return {update};
+  }
+
   window.DinoLand = {
-    OBSTACLES, SPOTS, nearest, build, aim, puffTexture,
+    OBSTACLES, SPOTS, nearest, build, aim, tour, puffTexture,
     // Арена с запасом: сетка дорог покрывает её целиком (см. walk.js).
     X_HALF: 16, Z_FAR: -12, Z_NEAR: 8
   };

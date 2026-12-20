@@ -37,8 +37,10 @@
 <script src="/assets/painted-uv.js"></script>
 <script src="/assets/space/models.js"></script>
 <script src="/assets/space/preview.js"></script>
+<script src="/assets/nature-trail.js"></script>
 <script src="/assets/dino/models.js"></script>
 <script src="/assets/dino/land.js"></script>
+<script src="/assets/dino/skin.js"></script>
 <script src="/assets/dino/walk.js"></script>
 <script src="/assets/modal.js"></script>
 <script src="/assets/tank.js"></script>
@@ -49,14 +51,14 @@
 
   const dinos = [];
   const preview = !Tank.id && new URLSearchParams(location.search).has('preview');
-  let renderer, scene, camera, clock, land;
-  let firstAt = -1;      // когда пришёл первый динозавр: открывшие экран видят всех сразу на местах
+  let renderer, scene, camera, clock, land, field, tour;
 
   function spawnPainted(item, info, tex, done) {
     DinoWalk.create(info, tex, item.size, function (dino) {
       const t = clock.elapsedTime;
-      if (firstAt < 0) firstAt = t;
-      dino.enter(camera, dinos, t, t - firstAt < 3);
+      const arriving = !preview && t>3;
+      dino.enter(field, dinos, t, !arriving);
+      if (arriving) dino.welcome = t+35;
       scene.add(dino.root);
       dinos.push(dino);
       done(dino);
@@ -78,7 +80,9 @@
 
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 420);
-    DinoLand.aim(camera, innerWidth / innerHeight);
+    field = camera.clone();
+    tour = DinoLand.tour(camera, field);
+    resizeView();
     clock = new THREE.Clock();
 
     land = DinoLand.build(scene, renderer);
@@ -88,8 +92,12 @@
       WorldPage.attachShots(renderer, scene, camera, clock);
       WorldPage.wantShot(3.5);
     }
+    function resizeView() {
+      DinoLand.aim(field, innerWidth / innerHeight);
+      DinoLand.aim(camera, innerWidth / innerHeight, true);
+    }
     addEventListener('resize', function () {
-      DinoLand.aim(camera, innerWidth / innerHeight);
+      resizeView();
       renderer.setSize(innerWidth, innerHeight);
     });
     animate();
@@ -98,8 +106,8 @@
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-    DinoWalk.update(dinos, camera, t, dt);
-    land.update(t);
+    tour.update(dinos, t, dt);
+    land.update(t, camera, dt);
     renderer.render(scene, camera);
     if (!preview) WorldPage.tickShots(t);
   }
@@ -118,7 +126,6 @@
       function show(withArt) {
         if (shown === withArt) return;
         shown = withArt;
-        firstAt = -1;
         dinos.slice().forEach(removePainted);
         for (let k = 0; k < repeat; k++) {
           toys.forEach((f, i) => spawnPainted({}, f, withArt ? SpacePreview.drawing(i + k) : null, () => {}));

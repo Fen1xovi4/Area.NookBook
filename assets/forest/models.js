@@ -15,19 +15,48 @@
     spark: skin('#ffffff', 0.2, 0.9),
     sun: skin('#ffb52e'), coral: skin('#ff6f59'), lemon: skin('#ffe45c'),
     sky: skin('#4fb7ff'), plum: skin('#9a6bdc'), cream: skin('#f2dfb6'),
-    cocoa: skin('#b98a5e'), mint: skin('#67d6b0'), ice: skin('#bfe9ff'),
-    honey: skin('#ffc928'), cherry: skin('#f0362f'), soot: skin('#231f2b', 0.6, 0.2)
+    cocoa: skin('#b98a5e'), mint: skin('#67d6b0'), ice: {color:'#c7f5ff',rough:.21,env:.75,alpha:.52},
+    honey: skin('#ffc928'), cherry: skin('#ea2826',.23,.74), soot: skin('#231f2b', 0.6, 0.2)
   };
 
-  // Крыло и тёмная кайма под ним: тот же контур, чуть шире.
-  function wing(b, parent, side, outline, mat, y, rim = 'rim') {
-    const pts = outline.map(([x, z]) => [side * x, z]);
-    b.mesh(parent, b.blade(pts, 0.036), mat, 0, y, 0);
-    if (!rim) return;
-    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
-    const cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-    const wide = pts.map(([x, z]) => [cx + (x - cx) * 1.08, cz + (z - cz) * 1.08]);
-    b.mesh(parent, b.blade(wide, 0.022), rim, 0, y - 0.014, 0);
+  // A thin, cambered membrane. Keep the artwork UVs independent of the
+  // radial coordinates used for the wing margin and veins.
+  function wing(b, parent, side, outline, mat, y) {
+    const T = THREE, film = mat === 'film' || mat === 'paint:ice';
+    const curve = new T.CatmullRomCurve3(outline.map(([x,z])=>new T.Vector3(x,0,z)),true,'catmullrom');
+    const center = new T.Vector3();
+    for (const p of curve.points) center.add(p);
+    center.divideScalar(outline.length);
+    if (outline.some(p=>p[1]<-.96)) center.set(.45,0,-.48);
+    const pos = [], pattern = [], faces = [], n = 96, layers = 12;
+    // Mirroring the left wing flips its winding. Keep the upper face outward
+    // on both: the textured card and capture preview draw front faces only.
+    const tri = side > 0 ? (a,b,c) => faces.push(a,b,c) : (a,b,c) => faces.push(a,c,b);
+    const edge = curve.getSpacedPoints(n);
+    for (let j=0;j<=n;j++) {
+      const t = j/n;
+      for (let i=0;i<=layers;i++) {
+        const r = i/layers, p = center.clone().lerp(edge[j],r);
+        const scallop = film ? 0 : .012*Math.sin(32*PI*t)*r*r*r;
+        const x = p.x*(1+scallop), z = p.z*(1+scallop);
+        const arch = x*(.17-.16*x)+.06*z*x;
+        pos.push(side*x,arch,z);
+        pattern.push(t,r,x,z);
+        if (!j || !i) continue;
+        const k = pos.length/3-1, prev = k-layers-1;
+        if (i>1) tri(prev-1,prev,k-1);
+        tri(prev,k,k-1);
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setIndex(faces);
+    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geo.setAttribute('membrane',new T.Float32BufferAttribute(pattern,4));
+    geo.computeVertexNormals();
+    const mesh = b.mesh(parent,geo,mat,0,y,0);
+    mesh.material.side = T.DoubleSide;
+    mesh.userData.film = film;
+    if (film) mesh.material.depthWrite = false;
   }
 
   // Голова с глазами и усиками. tip — булава на конце усика.
@@ -49,6 +78,12 @@
     mesh(root, loft(shape.body, 'z', 16), 'chitin');
     head(b, shape.head[0], shape.head[1], shape.antennae[0], shape.antennae[1], shape.antennae[2]);
     for (const s of sides) {
+      for (let i=0;i<3;i++) {
+        const z = .21-i*.14;
+        const joint = [s*.12,-.14,z];
+        b.rod(root,'chitin',[0,0,z],joint,.011);
+        b.rod(root,'chitin',joint,[s*.22,-.21,z+.1-i*.11],.008);
+      }
       const g = group(root, s < 0 ? 'wingL' : 'wingR', s * 0.05, 0.03, 0);
       wing(b, g, s, shape.hind, 'paint:' + shape.paint[1], -0.012);
       wing(b, g, s, shape.fore, 'paint:' + shape.paint[0], 0.012);
@@ -107,10 +142,18 @@
     mesh(root, loft([[-1.3, 0, 0, 0.035, 0.035], [-0.9, 0, 0, 0.05, 0.05], [-0.4, 0, 0, 0.055, 0.055],
       [-0.08, 0, 0, 0.07, 0.07], [0.06, 0, 0.01, 0.13, 0.13], [0.3, 0, 0.01, 0.14, 0.14],
       [0.42, 0, 0, 0.09, 0.09]], 'z', 16), 'paint:mint');
+    for (let i=0;i<8;i++) {
+      const z = -.23-i*.136, r = .062-i*.002;
+      ball(root,'chitin',0,0,z,r,.98*r,.014);
+    }
     ball(root, 'chitin', 0, 0, 0.5, 0.1, 0.09, 0.09);
     for (const s of sides) {
       ball(root, 'ink', s * 0.09, 0.03, 0.53, 0.105, 0.1, 0.11);
       ball(root, 'spark', s * 0.13, 0.09, 0.58, 0.022);
+      for (let i=0;i<3;i++) {
+        const z = .32-.15*i;
+        b.rod(root,'ink',[s*.06,0,z],[s*.17,-.18,z-.06],.014);
+      }
       const fore = group(root, s < 0 ? 'wingFL' : 'wingFR', s * 0.09, 0.1, 0.27);
       wing(b, fore, s, [[0, 0.05], [0.3, 0.17], [0.75, 0.22], [1.04, 0.16], [1.1, 0.05],
         [1, -0.04], [0.6, -0.06], [0.2, -0.05], [0, -0.03]], 'paint:ice', 0);
@@ -138,11 +181,21 @@
       mesh(root, loft(rows, 'z', 24, [i ? 0 : 0.5, i < cuts.length - 2 ? 0 : 0.5]), i % 2 ? 'paint:soot' : 'paint:honey');
     }
     ball(root, 'ink', 0, -0.02, -0.6, 0.03, 0.03, 0.07);
+    // Fine, tapered hairs follow the body profile, including the dark bands.
+    for (let i=0;i<210;i++) {
+      const z = -.51+.91*((i*47)%211)/211, a = i*2.4;
+      const r = radius(z), c = Math.cos(a), s = Math.sin(a);
+      const band = cuts.findIndex(v=>v>z)-1;
+      const hair = new THREE.ConeGeometry(.012,.065,4);
+      hair.rotateZ(a-PI/2);
+      hair.rotateX(-.17);
+      mesh(root,hair,band%2 ? 'paint:soot' : 'paint:honey',r*c,r*s*.93,z);
+    }
     head(b, 0.44, 0.15, 0.2, 0.26, 0, 'ink');
     for (const s of sides) {
       const g = group(root, s < 0 ? 'wingL' : 'wingR', s * 0.14, 0.24, 0.12);
       wing(b, g, s, [[0, 0.05], [0.3, 0.2], [0.62, 0.2], [0.82, 0.04], [0.76, -0.14],
-        [0.46, -0.24], [0.16, -0.18], [0, -0.06]], 'film', 0, null);
+        [0.46, -0.24], [0.16, -0.18], [0, -0.06]], 'film', 0);
       for (const z of [-0.2, 0.02, 0.22]) {
         rod(root, 'ink', [s * 0.2, -0.2, z], [s * 0.34, -0.36, z - 0.05], 0.022);
       }
@@ -174,7 +227,7 @@
       w.rotation.y = s * 1.2;
       w.scale.setScalar(0.6);
       wing(b, w, s, [[0, 0.02], [0.3, 0.06], [0.62, -0.06], [0.74, -0.3], [0.6, -0.56],
-        [0.32, -0.62], [0.1, -0.4], [0, -0.1]], 'film', 0, null);
+        [0.32, -0.62], [0.1, -0.4], [0, -0.1]], 'film', 0);
       for (const z of [-0.25, 0, 0.22]) {
         rod(root, 'ink', [s * 0.25, 0, z], [s * 0.46, -0.1, z + 0.02], 0.022);
       }
@@ -191,6 +244,12 @@
   // надкрылья божьей коровки (0 — сидит, 1 — летит), lift — средний подъём.
   function flap(kind, p, phase, open = 1, power = 1) {
     const s = Math.sin(phase);
+    // Outer wing lags behind the hinge at the reversal of a stroke.
+    const lag = -.18*Math.cos(phase)*power*open;
+    for (const key of ['wingL','wingR','wingFL','wingFR','wingBL','wingBR']) {
+      const flex = p[key]?.userData.flex;
+      if (flex) flex.value = lag;
+    }
     if (kind === 'darter') {
       const fore = 0.12 + 0.34 * power * s, hind = 0.1 + 0.34 * power * Math.sin(phase + 1.7);
       p.wingFR.rotation.z = fore; p.wingFL.rotation.z = -fore;

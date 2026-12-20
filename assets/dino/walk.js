@@ -360,7 +360,20 @@
       sides = !this.guest;
       if (flood(this.x, this.z, r) < 0) return this.wait(dinos, t);
       let goal = null, spot = null, via = null;
-      if (Math.random() < 0.4) {
+      // New arrivals prefer a reachable spot beside the trail in front of
+      // the viewer. Keep the usual collision checks, even in a crowded scene.
+      if (this.viewer && t < this.welcome) {
+        const ahead = clamp(this.viewer.z-10,field.far+m,field.near-m);
+        let best = Infinity;
+        for (let n=0;n<N;n++) {
+          if (mark[n]!==2) continue;
+          const x = cellX(n%COLS), z = cellZ(Math.floor(n/COLS));
+          if (edge(x,z)<m || Math.hypot(x-this.x,z-this.z)<1) continue;
+          const score = Math.abs(z-ahead)+Math.abs(Math.abs(x-NatureTrail.path(z))-2.3);
+          if (score<best) { best=score; goal=[x,z]; }
+        }
+      }
+      if (!goal && Math.random() < 0.4) {
         const want = this.profile.meat ? 'drink' : Math.random() < 0.65 ? 'graze' : 'drink';
         const list = Land.SPOTS.filter(o => o.kind === want && !o.taken);
         spot = list[Math.floor(Math.random() * list.length)];
@@ -443,7 +456,10 @@
       this.via = null;
       this.face = null;
       this.act = 'look';
-      if (long && this.spot) {
+      if (long && this.viewer && t<this.welcome) {
+        this.face = Math.atan2(this.viewer.x-this.x,this.viewer.z-this.z);
+        this.welcome = t+5;
+      } else if (long && this.spot) {
         this.act = this.spot.kind;
         this.face = Math.atan2(this.spot.to[0] - this.x, this.spot.to[1] - this.z);
       } else if (long) {
@@ -676,6 +692,22 @@
         glance = clamp(this.bend * 0.3, -0.4, 0.4);
         nod = 0.03 * Math.sin(this.gait * 2);
       }
+      if (this.viewer) {
+        const dx = this.viewer.x-this.x, dz = this.viewer.z-this.z;
+        const angle = wrap(Math.atan2(dx,dz)-this.heading);
+        if (Math.hypot(dx,dz)<8 && Math.abs(angle)<1.9) {
+          glance = clamp(angle,-.72,.72);
+          nod = this.kind==='brachiosaurus' ? .35 : -.08;
+        }
+      }
+      const breath = Math.sin(t*2.2+this.seed);
+      nod += .018*breath;
+      if (p.chest) p.chest.scale.x = 1+.022*breath;
+      const blink = Math.min(1,.06+Math.abs(((t+this.seed)%4.7)-.14)*11);
+      for (const eye of [p.eyeL,p.eyeR]) if (eye) {
+        eye.scale.y = blink;
+        eye.rotation.y = .26*this.glance+.04*Math.sin(t*2.7+this.seed);
+      }
       this.nod += (nod - this.nod) * k;
       this.gape += (gape - this.gape) * (1 - Math.exp(-10 * dt));
       this.glance += (glance - this.glance) * (1 - Math.exp(-4 * dt));
@@ -712,6 +744,8 @@
 
     dispose() {
       this.release();
+      this.model.skin.skeleton.dispose();
+      this.model.skin.material.dispose();
       this.model.dispose();
     }
   }
@@ -745,6 +779,15 @@
     for (const d of dinos) {
       if (d.state === 'new') continue;
       for (let k = 0; k < 3; k++) {
+        if (d.viewer) {
+          const dx = d.cx(k)-d.viewer.x, dz = d.cz(k)-d.viewer.z;
+          const dist = Math.hypot(dx,dz) || .001;
+          const over = d.rad+.76-dist;
+          if (over>0) {
+            most = Math.max(most,over);
+            d.shove(k,dx*over/dist,dz*over/dist);
+          }
+        }
         Land.nearest(d.cx(k), d.cz(k), hit);
         if (hit.d < d.rad) { most = Math.max(most, d.rad - hit.d); d.shove(k, hit.x * (d.rad - hit.d), hit.z * (d.rad - hit.d)); }
         const x = d.cx(k), z = d.cz(k);
@@ -782,13 +825,52 @@
     for (const d of dinos) { d.walk(dt); d.pose(t, dt); }
   }
 
+  // The planar coordinates follow the pose. Leave uploaded artwork intact.
+  function markings(shader) {
+    shader.vertexShader = 'varying vec2 skinUV;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n skinUV = uv;');
+    shader.fragmentShader = 'varying vec2 skinUV;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 p = skinUV;
+        vec2 q = p + .009*vec2(sin(53.*p.y+sin(62.*p.x)),sin(35.*p.x));
+        float patchiness = sin(q.x*51.+sin(q.y*13.))*sin(q.y*34.+1.8*cos(q.x*21.));
+        float back = smoothstep(.28,.65,p.y);
+        float belly = 1.-smoothstep(.2,.52,p.y+.024*sin(28.*p.x));
+        #if defined(BRACHIOSAURUS)
+          float pigment = smoothstep(.2,.68,patchiness);
+        #elif defined(TRICERATOPS)
+          float pigment = .35*patchiness+.55*smoothstep(.18,.84,sin(27.*q.x-4.*q.y));
+        #elif defined(STEGOSAURUS)
+          float pigment = .45*sin(q.y*26.+6.*q.x)+.45*patchiness;
+        #elif defined(RAPTOR)
+          float pigment = smoothstep(.18,.85,sin(93.*q.x+10.*q.y+patchiness));
+        #else
+          float pigment = smoothstep(.12,.95,sin(q.x*48.+2.5*sin(q.y*13.)+patchiness));
+        #endif
+        vec2 scaleUV = q*vec2(235.,134.);
+        scaleUV.x += .5*mod(floor(scaleUV.y),2.);
+        float textureGrain = smoothstep(.26,.55,length(fract(scaleUV)-.5));
+        diffuseColor.rgb *= (1.-.39*pigment*back)*(1.-.09*textureGrain);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.88,.73,.43),.32*belly);
+      `);
+  }
+
   function create(info, texture, size, done) {
     if (texture) {
       texture.encoding = T.sRGBEncoding;
       texture.flipY = true;
     }
     const model = SpaceModels.create(info.name, texture);
-    model.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    model.skin = DinoSkin.attach(model, info.name);
+    model.root.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      if (!texture && o.material.name.startsWith('paint:')) {
+        o.material.defines[info.name.toUpperCase()] = 1;
+        o.material.onBeforeCompile = markings;
+      }
+    });
     done(new Dino(model, info.name, size));
   }
 

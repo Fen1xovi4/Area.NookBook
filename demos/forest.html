@@ -43,6 +43,7 @@
 <script src="/assets/painted-uv.js"></script>
 <script src="/assets/space/models.js"></script>
 <script src="/assets/space/preview.js"></script>
+<script src="/assets/nature-trail.js"></script>
 <script src="/assets/forest/models.js"></script>
 <script src="/assets/forest/flight.js"></script>
 <script src="/assets/forest/air.js"></script>
@@ -56,14 +57,19 @@
   const FOV = 42, insects = [];
   const preview = !Tank.id && new URLSearchParams(location.search).has('preview');
   let flying = !preview;
-  let renderer, scene, camera, clock, air;
-  let firstAt = -1;      // когда прилетел первый: открывшие экран видят всех сразу в кадре
+  let renderer, scene, camera, clock, air, trail;
+  let distance = 0, nextRest = 5, passenger;
+  let nextPass = 1, turn = 0;
 
   function spawnPainted(item, info, tex, done) {
     ForestFlight.create(info, tex, item.size, function (insect) {
       const t = clock.elapsedTime;
-      if (firstAt < 0) firstAt = t;
-      if (flying) insect.launch(camera, insects, t, t - firstAt < 3);
+      const arriving = !preview && t>3;
+      if (flying) insect.launch(camera, insects, t, !arriving);
+      if (arriving) {
+        insect.arrival = t;
+        insect.z = -16;
+      }
       scene.add(insect.root);
       insects.push(insect);
       done(insect);
@@ -167,6 +173,8 @@
     scene.add(sun, rim);
 
     applyBackground(null);
+    trail = NatureTrail.create(scene, true);
+    camera.userData.floor = -5.15;
     air = ForestAir.create(scene);
     document.getElementById('loading').hidden = true;
 
@@ -186,8 +194,34 @@
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-    if (flying) ForestFlight.update(insects, camera, t, dt);
-    else SpacePreview.arrange(insects, camera, t);
+    trail.root.visible = flying;
+    if (flying) {
+      const advance = dt*(passenger ? .64 : 1.32);
+      distance += advance;
+      camera.position.x = .86*Math.sin(distance*.13);
+      camera.position.y = .22*Math.sin(distance*.31);
+      trail.move(distance,t,camera.position.z);
+      if (passenger && (!insects.includes(passenger) || !passenger.rest || t>=passenger.rest.until)) {
+        passenger.rest = null;
+        passenger = null;
+      }
+      if (t>=nextPass && insects.length && !insects.some(a=>a.arrival)) {
+        const group = insects.filter(a=>!a.rest);
+        if (group.length) {
+          group[turn++ % group.length].passAt = t;
+          nextPass = t+12;
+        }
+      }
+      if (!passenger && t>nextRest) {
+        const flower = trail.landing(camera.aspect);
+        if (flower) {
+          passenger = insects.find(a => !a.arrival && !(a.passAt+9>t) && a.profile.style!=='dart' && Math.abs(a.x-flower.x)<6);
+          if (passenger) passenger.rest = {...flower,until:t+5};
+          nextRest = t+11;
+        }
+      } else if (passenger) passenger.rest.z += advance;
+      ForestFlight.update(insects, camera, t, dt);
+    } else SpacePreview.arrange(insects, camera, t);
     air.points.visible = flying;
     air.update(dt, t, camera);
     renderer.render(scene, camera);
@@ -204,11 +238,14 @@
       if (!toys.length) toys = ForestModels.kinds.map(name => ({ name }));
       SpacePreview.start(toys, insects, spawnPainted, removePainted, enabled => {
         flying = enabled;
+        camera.position.set(0,0,16);
+        if (passenger) passenger.rest = null;
+        passenger = null;
         camera.fov = flying ? FOV : 10;
         camera.updateProjectionMatrix();
         if (flying) insects.forEach((a, i) => a.launch(camera, insects.slice(0, i), clock.elapsedTime, true));
       });
-      if (new URLSearchParams(location.search).has('fly')) document.querySelector('#samples .fly').click();
+      if (!new URLSearchParams(location.search).has('models')) document.querySelector('#samples .fly').click();
       if (new URLSearchParams(location.search).has('art')) document.querySelectorAll('#samples button')[1].click();
       window.ForestScene = { insects, camera, scene, renderer };
     }).catch(err => {

@@ -10,7 +10,7 @@ const { test } = require('node:test');
 const THREE = require('../vendor/three.min.js');
 const sandbox = vm.createContext({ THREE });
 sandbox.window = sandbox;
-for (const file of ['painted-uv', 'space/models', 'dino/models', 'dino/land', 'dino/walk']) {
+for (const file of ['nature-trail', 'painted-uv', 'space/models', 'dino/models', 'dino/land', 'dino/skin', 'dino/walk']) {
   const filename = path.join(__dirname, '../assets', file + '.js');
   vm.runInContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
 }
@@ -191,4 +191,66 @@ test('Новый динозавр выходит из-за края кадра �
   for (; t < 40 && d.guest; t += 1 / 30) Walk.update(dinos, cam, t, 1 / 30);
   assert.equal(d.guest, false);
   assert.ok(Walk.edge(d.x, d.z) > d.rad * 0.9);
+});
+
+test('The walking view crosses valleys and meets a new arrival', () => {
+  seed(23);
+  const field = camera(16/9), view = camera(16/9);
+  Land.aim(view,16/9,true);
+  const tour = Land.tour(view,field), dinos = [];
+  let wraps = 0, seen = false;
+  const point = new THREE.Vector3();
+  for (let frame=0;frame<2200;frame++) {
+    const t = frame/20;
+    if (frame===100) Walk.create({name:'triceratops'},null,1,d => {
+      d.enter(field,dinos,t,false);
+      d.welcome = t+35;
+      dinos.push(d);
+    });
+    const previous = view.position.z;
+    tour.update(dinos,t,.05);
+    if (view.position.z>previous) wraps++;
+    assert.ok(view.position.y>1.4 && view.position.y<1.7);
+    const dz = previous-view.position.z;
+    if (frame) assert.ok(Math.abs((dz+32)%32)<.06);
+    for (const d of dinos) {
+      assert.ok(Math.abs(d.root.position.z-d.z-32*Math.round((d.root.position.z-d.z)/32))<1e-6);
+      if (view.position.z-d.root.position.z>16) continue;
+      point.copy(d.root.position).project(view);
+      if (Math.abs(point.x)<.8 && Math.abs(point.y)<.8 && Math.abs(point.z)<1) seen=true;
+    }
+  }
+  assert.ok(wraps>=2);
+  assert.ok(seen);
+});
+
+test('У каждого динозавра свой скелет, рисунок следует за общей поверхностью', () => {
+  for (const name of kinds) {
+    const texture = new THREE.Texture();
+    let a,b;
+    Walk.create({name},texture,1,d=>{a=d;});
+    Walk.create({name},null,1,d=>{b=d;});
+    const skin = a.model.skin, other = b.model.skin;
+    assert.equal(skin.material.map,texture);
+    assert.equal(other.material.map,null);
+    assert.equal(skin.geometry,other.geometry);
+    assert.notEqual(skin.skeleton,other.skeleton);
+    const {position,uv,skinIndex,skinWeight} = skin.geometry.attributes;
+    const point = new THREE.Vector3(), rest = new THREE.Vector3();
+    for (let i=0;i<position.count;i++) {
+      const weights = new THREE.Vector4().fromBufferAttribute(skinWeight,i);
+      assert.ok(Math.abs(weights.x+weights.y+weights.z+weights.w-1)<1e-6);
+      for (let k=0;k<4;k++) assert.ok(skin.skeleton.bones[skinIndex.array[4*i+k]]);
+      assert.ok(uv.getX(i)>=0 && uv.getX(i)<=1 && uv.getY(i)>=0 && uv.getY(i)<=1);
+      rest.fromBufferAttribute(position,i);
+      assert.ok(skin.boneTransform(i,point).distanceTo(rest)<1e-5);
+    }
+    a.parts.tail1.rotation.y = .3;
+    a.root.updateMatrixWorld(true);
+    rest.fromBufferAttribute(position,0);
+    assert.ok(skin.boneTransform(0,point).distanceTo(rest)>.02);
+    assert.ok(other.boneTransform(0,point).distanceTo(rest)<1e-5);
+    a.dispose();
+    b.dispose();
+  }
 });

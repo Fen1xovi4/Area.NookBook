@@ -1,0 +1,250 @@
+// Scenery used only by the forest and prehistoric valley. Distances are
+// relative to the viewer, so the geometry budget stays fixed on long runs.
+(function () {
+  'use strict';
+  const T = THREE, tau = Math.PI * 2;
+  const path = z => -1.55 + 1.55 * Math.sin(z * tau / 32);
+
+  function create(scene, forest) {
+    // Wind phases arrive folded into 0…2π: no growing time in the shaders,
+    // which must not count on highp (see assets/tank-fx.js).
+    const root = new T.Group(), wind = { value: new T.Vector3() };
+    scene.add(root);
+    let seed = 193;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    // Cap vertex load on small displays without changing the route, flower
+    // landing logic, or collision geometry.
+    const compact = Math.min(innerWidth,innerHeight)<600 && devicePixelRatio>1;
+    const floor = forest ? -5.7 : 0;
+    const length = 16, count = forest ? 5 : 4, strips = [], flowers = [];
+    // One draw per strip. The fourth attribute controls flex at the tips.
+    const material = new (forest ? T.MeshBasicMaterial : T.MeshLambertMaterial)({
+      vertexColors: true, side: T.DoubleSide, transparent: forest, toneMapped: false
+    });
+    material.onBeforeCompile = shader => {
+      shader.uniforms.wind = wind;
+      shader.vertexShader = 'varying vec3 local; uniform vec3 wind; attribute float flex; varying float depth;\n' +
+        shader.vertexShader.replace('#include <begin_vertex>', `
+          local = position;
+          vec3 transformed = position;
+          transformed.x += flex * (sin(wind.x + position.z*.7 + position.x*.35)
+            + .35*sin(wind.y + position.x));
+        `).replace('#include <project_vertex>', '#include <project_vertex>\n depth = -mvPosition.z;');
+      // Detail stays anchored to the geometry while the strip moves.
+      shader.fragmentShader = 'varying vec3 local;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',`
+          #include <color_fragment>
+          vec2 uvDetail = local.xz+local.y*vec2(.17,.13);
+          uvDetail += .055*sin(uvDetail.yx*6.+sin(uvDetail*4.));
+          float bark = sin(uvDetail.x*38.+uvDetail.y*27.+2.*sin(uvDetail.x*6.+local.y));
+          float grain = fract(52.982*fract(dot(floor(uvDetail*105.),vec2(.06711,.00584))));
+          float lightPatch = sin(uvDetail.x*5.+sin(uvDetail.y*3.))*cos(uvDetail.y*4.+uvDetail.x);
+          diffuseColor.rgb *= .89+.19*grain+.13*lightPatch+.045*bark;
+        `);
+      if (forest) shader.fragmentShader = 'varying float depth;\n' +
+        shader.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+          'diffuseColor.a *= 1. - smoothstep(13., 39., depth);\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );');
+    };
+
+    function strip(index) {
+      const positions = [], colors = [], flex = [], indices = [];
+      const color = new T.Color();
+      function vertex(x, y, z, tint, light, bend = 0) {
+        positions.push(x, floor + y, z);
+        color.setHex(tint).convertSRGBToLinear().multiplyScalar(forest ? light : light*.46);
+        colors.push(color.r, color.g, color.b);
+        flex.push(bend);
+        return flex.length - 1;
+      }
+      function quad(a, b, c, d) { indices.push(a,b,c, a,c,d); }
+      const localZ = z => z-index*length-32*Math.round((z-index*length)/32);
+      const center = z => forest ? 1.5 * Math.sin((z - index * length) * tau / 80) : path(z - index * length);
+      // Broken sunlight, exposed earth and moss along the trail.
+      const cols = compact ? 60 : 78, rows = compact ? 44 : 60;
+      for (let j = 0; j <= rows; j++) {
+        const z = -length * j / rows;
+        for (let i = 0; i <= cols; i++) {
+          const x = (i/cols - .5) * (forest ? 50 : 38);
+          const edge = Math.abs(x - center(z)) + .16 * Math.sin(z * tau/length*5) + .28*random() * Math.sin(-z*Math.PI/length);
+          const soil = edge < (forest ? 2.45 : 1.42);
+          const phase = z * tau / length;
+          const sun = Math.sin(x*1.3+phase*3)+Math.cos(phase*4-x*.5)+.55*Math.sin(4*x+phase*8);
+          const lit = (.87 + .25 * (random()-.5)*Math.sin(-z*Math.PI/length)) * (1 + .25 * sun);
+          const tint = forest ? (soil ? 0x90744b : 0x3e622c) : (soil ? 0xd8b37c : 0x789641);
+          const hill = Math.max(0, Math.abs(x) - (forest ? 7 : 15));
+          const id = vertex(x, .003 + hill * .24 * (1 + .35 * Math.cos(x + z * .393)), z, tint, lit);
+          if (j && i) quad(id-cols-2, id-1, id, id-cols-1);
+        }
+      }
+      // Curved fern stems with paired, tapered leaflets.
+      function fern(x, y, z, scale, angle, tint) {
+        const dx = Math.cos(angle), dz = Math.sin(angle);
+        let last;
+        for (let i = 0; i <= 10; i++) {
+          const u = i / 10, h = scale * (.94 * u - .62 * u * u);
+          const a = x + dx * scale * u, b = z + dz * scale * u;
+          const bend = scale * .038 * u, light = .42 + u * .8;
+          const id = vertex(a,y+h,b,tint,light,bend);
+          vertex(a+dz*.012*scale,y+h,b-dx*.012*scale,tint,light,bend);
+          if (i) quad(last,last+1,id+1,id);
+          last = id;
+          if (!i || i === 10) continue;
+          for (const side of [-1,1]) {
+            const w = side * scale * (.05 + .16 * Math.sin(u * Math.PI));
+            const tip = vertex(a+dx*.17*scale+dz*w,y+h-.04*scale,b+dz*.17*scale-dx*w,tint,light*1.35,bend);
+            const mid = vertex(a+dx*.14*scale+dz*w*.46,y+h+.025*scale,b+dz*.14*scale-dx*w*.46,tint,light,bend);
+            indices.push(id,tip,mid);
+          }
+        }
+      }
+      for (let i = 0; i < (compact ? 850 : 1450); i++) {
+        const x = (random()-.5) * 32, z = -random()*length;
+        const edge = Math.abs(x-center(z));
+        if (edge < (forest ? 2.4 : 1.35) || (!forest && DinoLand.nearest(x,localZ(z)) < .1)) continue;
+        const h = (forest ? .35 : .09) * (.4 + random()*1.7);
+        const tint = forest ? 0x9aca52 : 0xb9c958;
+        for (let k=0; k<4; k++) {
+          const a = vertex(x,0,z,0x344c24,.7);
+          vertex(x+h*.14,0,z,tint,.45);
+          vertex(x+(random()-.5)*h*1.7,h*random()+h*.4,z+.08,tint,.4+random(),h*.15);
+          indices.push(a,a+1,a+2);
+        }
+        if (i < (compact ? 37 : 56) && (forest || edge > 2.4)) {
+          const size = forest ? 1+random()*2.2 : (Math.abs(x)>14 ? 3 : .5+random()*.55);
+          for (let k=0;k<8;k++) fern(x,0,z,size*(.6+random()*.5), k*2.4, k%2 ? 0x499344 : 0x76ad39);
+        }
+      }
+      // Flower centres also serve as landing targets in local coordinates.
+      if (forest) for (let k=0;k<46;k++) {
+        const z = -random()*length, sign = k%2 ? 1 : -1;
+        const x = center(z)+sign*(2.5+random()*6);
+        const h = 1+random()*1.8;
+        const tint = [0xffc448,0xffeee0,0xf78eac,0xb496ed][k%4];
+        const stem = vertex(x,0,z,0x356333,.5);
+        vertex(x+.1,0,z,0x356333,.6);
+        vertex(x+.04,h,z,0x9ec344,1);
+        vertex(x-.04,h,z,0x9ec344,1);
+        quad(stem,stem+1,stem+2,stem+3);
+        for (let i=0;i<9;i++) {
+          const a = i*tau/9, dx = Math.cos(a), dz = Math.sin(a);
+          const petal = vertex(x,h,z,0xffc138,1);
+          vertex(x+.31*dx-.14*dz,h+.08,z+.31*dz+.14*dx,tint,.8);
+          vertex(x+.52*dx,h+.14,z+.52*dz,tint,1.4);
+          vertex(x+.31*dx+.14*dz,h+.08,z+.31*dz-.14*dx,tint,1);
+          quad(petal,petal+1,petal+2,petal+3);
+        }
+        flowers.push({index,x,y:floor+h+.17,z});
+      }
+      // A three-toed track in the soil, in alternating left and right steps.
+      if (!forest) for (let j=0;j<7;j++) {
+        const z = -3-j*1.25, x = center(z)+(j%2 ? .4 : -.15);
+        for (const a of [-.54,0,.54]) {
+          const toe = vertex(x,.012,z,0x966742,1);
+          vertex(x-.065+Math.sin(a)*.21,.012,z-.2,0xa37e50,1);
+          vertex(x+Math.sin(a)*.45,.012,z-Math.cos(a)*.45,0x986842,1);
+          vertex(x+.065+Math.sin(a)*.21,.012,z-.2,0xa37e50,1);
+          quad(toe,toe+1,toe+2,toe+3);
+        }
+      }
+      // Branches are tapered tubes. Crown leaves curve away from the stem.
+      function branch(x,y,z,reach,r) {
+        const dz = random()*4-2;
+        let prev;
+        for (let k=0;k<=5;k++) {
+          const u = k/5, start = flex.length;
+          const cx = x+reach*u, cy = y+2*u+.4*Math.sin(u*tau), cz = z+dz*u;
+          for (let j=0;j<7;j++) {
+            const a = j*tau/7, radius = r*(.48-.44*u);
+            vertex(cx,cy+Math.cos(a)*radius,cz+Math.sin(a)*radius,0x493627,.68+.31*Math.cos(a));
+            if (k) quad(prev+j,prev+(j+1)%7,start+(j+1)%7,start+j);
+          }
+          prev = start;
+          if (k<3) continue;
+          for (let j=0;j<(compact ? 12 : 22);j++) {
+            const a = random()*tau, length = .45+random()*1.7;
+            const dx = Math.cos(a)*length, dz = Math.sin(a)*length;
+            const rise = random()*1.6-.85, lit = .48+random()*.84;
+            const tint = j%3 ? 0x426e2e : 0x729945;
+            const leaf = vertex(cx,cy,cz,tint,lit*.45);
+            vertex(cx+dx*.5-dz*.16,cy+rise*.6+.12,cz+dz*.5+dx*.16,tint,lit*.75,.04);
+            vertex(cx+dx*.78-dz*.12,cy+rise*.82+.07,cz+dz*.78+dx*.12,tint,lit,.07);
+            vertex(cx+dx,cy+rise,cz+dz,tint,lit*1.35,.1);
+            vertex(cx+dx*.72+dz*.13,cy+rise*.77+.04,cz+dz*.72-dx*.13,tint,lit,.07);
+            vertex(cx+dx*.4+dz*.15,cy+rise*.53+.08,cz+dz*.4-dx*.15,tint,lit*.75,.04);
+            quad(leaf,leaf+1,leaf+2,leaf+3);
+            quad(leaf,leaf+3,leaf+4,leaf+5);
+          }
+        }
+      }
+      // Fluted trunks with buttress roots and spreading branches.
+      for (const side of [-1,1]) for (let k=0;k<6;k++) {
+        const x = side * (forest ? 6+random()*15 : 17+random()*6);
+        const z = -random()*length, r = (forest ? .45 : .4)+random()*.76;
+        const lean = random()*3-1.5;
+        let last;
+        for (const h of [0,1.8,5,9,15,20,23]) {
+          const start = flex.length;
+          for (let i=0;i<24;i++) {
+            const a = i*tau/24, radius = h===23 ? .015 : r*(1.1-h*.038+(h===0 ? (i%3===0 ? 1.4 : .4) : random()*.14));
+            vertex(x+lean*h*.1+Math.cos(a)*radius,h,z+Math.sin(a)*radius,
+              h<2 ? 0x46512c : 0x513f30, (.48+.28*Math.sin(a)+random()*.4)*(h===0?.45:1));
+            if (last!==undefined) quad(last+i,last+(i+1)%24,start+(i+1)%24,start+i);
+          }
+          last = start;
+        }
+        for (let j=0;j<6;j++) {
+          const h = j===5 ? 21 : 6+random()*6, reach = -side*(2+random()*4);
+          branch(x+lean*h*.1,h,z,reach,r);
+        }
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+      geo.setAttribute('flex',new T.Float32BufferAttribute(flex,1));
+      geo.setIndex(indices);
+      if (!forest) geo.computeVertexNormals();
+      const mesh = new T.Mesh(geo,material);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = !forest;
+      root.add(mesh);
+      return mesh;
+    }
+    for (let i=0;i<count;i++) strips.push(strip(i));
+    // Narrow shafts of sunlight with feathered edges, between the trees.
+    const shafts = new T.Mesh(new T.PlaneGeometry(46,27),new T.ShaderMaterial({
+      uniforms: {wind}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
+      vertexShader: `varying vec2 v;
+        void main(){v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 v; uniform vec3 wind;
+        void main(){
+          float x = 33.*(v.x-.46*v.y)+.08*sin(wind.z);
+          float beam = pow(max(0.,cos(x)),16.)+.32*pow(max(0.,cos(x*3.2)),10.);
+          float fade = smoothstep(.18,.62,v.y)*(1.-smoothstep(.72,.99,v.y));
+          gl_FragColor=vec4(1.,.91,.54,beam*fade*.095);
+        }`
+    }));
+    shafts.renderOrder=2;
+    root.add(shafts);
+    function move(distance,t,eye) {
+      shafts.position.set(0,forest ? 2 : 5,eye-18);
+      const w = t*1.25;
+      wind.value.set(w % tau, w*2.7 % tau, w*.26 % tau);
+      strips.forEach((mesh,i) => {
+        let z = distance-i*length;
+        z -= Math.ceil((z-eye-length-5)/(count*length))*count*length;
+        mesh.position.z = z;
+        mesh.visible = z-eye>-40;
+        mesh.renderOrder = -10 + Math.floor(z/length);
+      });
+    }
+    function landing(aspect) {
+      for (const f of flowers) {
+        const z = strips[f.index].position.z+f.z;
+        if (z > -6 && z < -3 && Math.abs(f.x)<4.4*aspect)
+          return {x:f.x,y:f.y,z};
+      }
+    }
+    return {root,move,landing};
+  }
+  window.NatureTrail = {create,path};
+})();
