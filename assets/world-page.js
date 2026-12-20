@@ -10,7 +10,9 @@
      counter: 'ships',           // ветка PLURALS для счётчика обитателей
      hooks: {
        init(),                          // построить сцену (после проверки meta)
-       spawnPainted(item, info, tex, done),  // done(handle|null); info — вид из манифеста
+       spawnPainted(item, info, tex, done, fresh),  // done(handle|null); info — вид из манифеста;
+                                        // fresh — запись появилась уже при открытом экране
+                                        // (не было в первом списке), её можно встретить
        removePainted(handle),
        facePainted(handle, tex|null),   // опционально: фото пилота (космос)
        onSettings(s)                    // опционально: пришли настройки с сервера
@@ -331,6 +333,7 @@
   // Манифест раскрасок — единственный список видов; берём только свой мир.
   var specs = {};
   var seen = {};       // id записи → handle сцены (null, пока грузится)
+  var listed = false;  // первый список уже пришёл: всё новое дальше — свежее
 
   // Разовый запрос списка: нужен сразу после того, как обитателя выпустили с
   // этого же экрана, и как запасной опрос, когда поток событий недоступен.
@@ -345,6 +348,10 @@
       if (!Array.isArray(list)) return;
       setCount(list.length);
       if (hooks.applyList) return hooks.applyList(list);
+      // Свежесть решает список, а не время загрузки картинки: на медленной
+      // сети старые рисунки догружаются позже, но гостями от этого не становятся.
+      var fresh = listed;
+      listed = true;
       var alive = {};
       list.forEach(function (item) { alive[item.id] = true; });
 
@@ -370,7 +377,7 @@
             if (!handle) { delete seen[item.id]; return; }
             if (seen.hasOwnProperty(item.id)) { seen[item.id] = handle; wantShot(4); applyFace(item.id); }
             else hooks.removePainted(handle);             // удалили, пока строился
-          });
+          }, fresh);
           return;
         }
 
@@ -387,7 +394,7 @@
             if (!handle) { delete seen[item.id]; return; }
             if (seen.hasOwnProperty(item.id)) { seen[item.id] = handle; wantShot(4); applyFace(item.id); }
             else hooks.removePainted(handle);             // удалили, пока строился
-          });
+          }, fresh);
         });
       });
   }

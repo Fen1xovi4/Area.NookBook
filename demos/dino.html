@@ -53,10 +53,12 @@
   const preview = !Tank.id && new URLSearchParams(location.search).has('preview');
   let renderer, scene, camera, clock, land, field, tour;
 
-  function spawnPainted(item, info, tex, done) {
+  function spawnPainted(item, info, tex, done, fresh) {
     DinoWalk.create(info, tex, item.size, function (dino) {
       const t = clock.elapsedTime;
-      const arriving = !preview && t>3;
+      // Гость — только рисунок, пришедший при открытом экране (fresh от
+      // WorldPage), а не всякий, чья картинка догрузилась позже трёх секунд.
+      const arriving = !preview && !!fresh;
       dino.enter(field, dinos, t, !arriving);
       if (arriving) dino.welcome = t+35;
       scene.add(dino.root);

@@ -60,26 +60,45 @@
   let renderer, scene, camera, clock, air, trail;
   let distance = 0, nextRest = 5, passenger;
   let nextPass = 1, turn = 0;
+  // Новички показываются у объектива по одному: все летят в одну точку, и
+  // пришедшие разом сбились бы там в кучу, крылом сквозь крыло. Остальные
+  // ждут за кадром; следующий — через паузу после того, как ушёл прежний.
+  const guests = [];
+  let greeter = null, nextGreet = 0;
 
-  function spawnPainted(item, info, tex, done) {
+  function spawnPainted(item, info, tex, done, fresh) {
     ForestFlight.create(info, tex, item.size, function (insect) {
-      const t = clock.elapsedTime;
-      const arriving = !preview && t>3;
-      if (flying) insect.launch(camera, insects, t, !arriving);
-      if (arriving) {
-        insect.arrival = t;
-        insect.z = -16;
+      if (!preview && fresh) guests.push(insect);
+      else {
+        if (flying) insect.launch(camera, insects, clock.elapsedTime, true);
+        scene.add(insect.root);
+        insects.push(insect);
       }
-      scene.add(insect.root);
-      insects.push(insect);
       done(insect);
     });
+  }
+
+  function greet(t) {
+    if (greeter && (greeter.arrival == null || !insects.includes(greeter))) {
+      greeter = null;
+      nextGreet = t + 1.5;
+    }
+    // Пролёт к объективу занимает ту же точку — ждём, пока он кончится.
+    if (greeter || !guests.length || t < nextGreet || insects.some(a => a.passAt != null && t < a.passAt + 9)) return;
+    greeter = guests.shift();
+    greeter.launch(camera, insects, t, false);
+    greeter.arrival = t;
+    greeter.z = -16;
+    scene.add(greeter.root);
+    insects.push(greeter);
   }
 
   function removePainted(insect) {
     scene.remove(insect.root);
     const i = insects.indexOf(insect);
     if (i !== -1) insects.splice(i, 1);
+    const g = guests.indexOf(insect);
+    if (g !== -1) guests.splice(g, 1);
     insect.dispose();
   }
 
@@ -209,7 +228,8 @@
         passenger.rest = null;
         passenger = null;
       }
-      if (t>=nextPass && insects.length && !insects.some(a=>a.arrival)) {
+      greet(t);
+      if (t>=nextPass && insects.length && !greeter && !guests.length) {
         const group = insects.filter(a=>!a.rest);
         if (group.length) {
           group[turn++ % group.length].passAt = t;
