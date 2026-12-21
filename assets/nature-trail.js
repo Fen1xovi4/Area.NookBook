@@ -404,7 +404,7 @@
           return {x:f.x,y:f.y,z};
       }
     }
-    return {root,move,landing,haze,hazeAt};
+    return {root,move,landing,haze,hazeAt,grade};
   }
   window.NatureTrail = {create,path};
 })();

@@ -706,11 +706,12 @@ function readDirSafe(dir) {
 }
 
 // Встроенные фоны делятся по мирам именем файла: space-* — космос,
-// forest-* — лес, остальное — аквариум (все старые фоны без префикса). Подводный риф
+// forest-* — лес, dino-* — динозавры (там это снимок варианта сцены: сама
+// сцена узнаёт вариант по имени файла), остальное — аквариум (все старые фоны без префикса). Подводный риф
 // в космосе и звёзды в аквариуме одинаково нелепы, поэтому чужие миры не видны
 // ни в выборе админки, ни в randomBackground().
 function builtinWorld(name) {
-  const m = /^(space|forest)-/.exec(name);
+  const m = /^(space|forest|dino)-/.exec(name);
   return m ? m[1] : 'aquarium';
 }
 
@@ -757,7 +758,9 @@ function readSettings(t) {
   // потерялся (старый аквариум, битое имя, фон чужого мира), выдаём случайный
   // из своего мира и запоминаем, иначе он менялся бы при каждом обращении.
   if (!backgroundUrl(t, s.background)) {
-    s.background = randomBackground(worldOf(readMeta(t)));
+    const world = worldOf(readMeta(t));
+    // Долины, созданные до появления фонов, остаются дневными, как были.
+    s.background = world === 'dino' ? builtinBackgrounds(world)[0] || null : randomBackground(world);
     if (s.background) writeSettings(t, s);
   }
   return s;
@@ -1243,6 +1246,7 @@ function handleTankApi(req, res, t, url) {
   // Имя файла придумывает сервер — так в папку не попадёт ни «../»,
   // ни перезапись чужого файла одинаковым именем.
   if (req.method === 'POST' && url === '/backgrounds') {
+    if (worldOf(readMeta(t)) === 'dino') return send(res, 400, '{"error":"у динозавров своя сцена, картинку в неё не поставить"}');
     if (readDirSafe(t.backgrounds).length >= LIMITS.backgrounds) {
       return send(res, 409, JSON.stringify({ error: 'своих фонов уже ' + LIMITS.backgrounds }));
     }
@@ -1390,7 +1394,7 @@ function handleApi(req, res, url) {
       };
       writeData(t.meta, JSON.stringify(meta));
       // Новое пространство сразу с картинкой: какая достанется — дело
-      // случая. У ёлки и динозавров сцена своя — они остаются без картинки.
+      // случая. У ёлки сцена своя — она остаётся без картинки.
       const background = randomBackground(world);
       if (background) {
         writeSettings(t, { background });

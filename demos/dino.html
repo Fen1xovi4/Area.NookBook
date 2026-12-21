@@ -26,6 +26,7 @@
 <div id="samples" hidden>
   <button type="button" data-t="space.stock"></button>
   <button type="button" data-t="space.painted"></button>
+  <span id="themes"></span>
 </div>
 
 <!-- Пути абсолютные: страница отдаётся по /t/<id>, относительные сломались бы. -->
@@ -135,6 +136,25 @@
         stock.setAttribute('aria-pressed', String(!withArt));
         painted.setAttribute('aria-pressed', String(withArt));
       }
+      // Фоны долины: в настоящей долине их выбирают в меню «Сменить фон».
+      const icons = { day: '☀️', sunset: '🌇', night: '🌙', volcano: '🌋' };
+      const themes = document.getElementById('themes');
+      function setTheme(name) {
+        land.setTheme(name);
+        for (const b of themes.children) b.setAttribute('aria-pressed', String(b.dataset.theme === name));
+      }
+      for (const name of Object.keys(DinoLand.THEMES)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.theme = name;
+        b.textContent = icons[name];
+        b.title = I18N.t('adm.bg.dino.' + name);
+        b.setAttribute('aria-label', b.title);
+        b.onclick = () => setTheme(name);
+        themes.appendChild(b);
+      }
+      const asked = new URLSearchParams(location.search).get('theme');
+      setTheme(DinoLand.THEMES[asked] ? asked : 'day');
       picker.hidden = false;
       stock.onclick = () => show(false);
       painted.onclick = () => show(true);
@@ -149,7 +169,10 @@
     WorldPage.boot({
       world: 'dino',
       counter: 'dinos',
-      hooks: { init, spawnPainted, removePainted }
+      hooks: {
+        init, spawnPainted, removePainted,
+        onSettings: function (s) { land.setTheme(DinoLand.themeOf(s.background)); }
+      }
     });
   }
 })();

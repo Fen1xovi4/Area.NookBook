@@ -341,6 +341,13 @@
 
       // ── динозавры: ходят по долине (demos/dino.html) ──
       'world.dino': 'Динозавры',
+      'menu.bg.title.dino': 'Сменить фон',
+      'menu.bg.sub.dino': 'день, закат, ночь или извержение вулкана',
+      'adm.bg.dino': 'Фон долины',
+      'adm.bg.dino.day': 'День',
+      'adm.bg.dino.sunset': 'Закат',
+      'adm.bg.dino.night': 'Лунная ночь',
+      'adm.bg.dino.volcano': 'Извержение',
       'print.home.dino': '← мои миры',
       'home.lead.dino': 'Распечатай шаблон, раскрась фломастерами, сфотографируй — и динозавр оживёт. Он ходит по долине, обходит камни и пальмы, пьёт из озера. Своя долина у каждого ребёнка.',
       'home.how.s0.dino': 'Создай долину динозавров',
@@ -903,6 +910,13 @@
 
       // ── динозавры: ходят по долине (demos/dino.html) ──
       'world.dino': 'Dinosaurs',
+      'menu.bg.title.dino': 'Change the background',
+      'menu.bg.sub.dino': 'day, sunset, night or an erupting volcano',
+      'adm.bg.dino': 'Valley background',
+      'adm.bg.dino.day': 'Day',
+      'adm.bg.dino.sunset': 'Sunset',
+      'adm.bg.dino.night': 'Moonlit night',
+      'adm.bg.dino.volcano': 'Eruption',
       'print.home.dino': '← my worlds',
       'home.lead.dino': 'Print a sheet, colour it with markers, take a photo — and the dinosaur comes alive. It walks around the valley, steps around rocks and palms and drinks from the lake. Every child can have their own valley.',
       'home.how.s0.dino': 'Create a dinosaur valley',
@@ -1463,6 +1477,13 @@
 
       // ── динозавры: ходят по долине (demos/dino.html) ──
       'world.dino': 'Dinozaury',
+      'menu.bg.title.dino': 'Zmień tło',
+      'menu.bg.sub.dino': 'dzień, zachód słońca, noc lub wybuch wulkanu',
+      'adm.bg.dino': 'Tło doliny',
+      'adm.bg.dino.day': 'Dzień',
+      'adm.bg.dino.sunset': 'Zachód słońca',
+      'adm.bg.dino.night': 'Księżycowa noc',
+      'adm.bg.dino.volcano': 'Erupcja',
       'print.home.dino': '← moje światy',
       'home.lead.dino': 'Wydrukuj szablon, pokoloruj mazakami, zrób zdjęcie — i dinozaur ożyje. Chodzi po dolinie, omija skały i palmy, pije z jeziora. Każde dziecko może mieć własną dolinę.',
       'home.how.s0.dino': 'Załóż dolinę dinozaurów',

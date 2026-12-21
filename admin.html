@@ -1010,6 +1010,9 @@
       // Имя файла человеку ничего не говорит, а подпись у карточки нужна:
       // без неё плитки читаются как обрывки, а не как выбор из набора.
       var title = bg.custom ? I18N.t('adm.bg.own') : I18N.t('adm.bg.one', { n: ++n });
+      // У долины динозавров фоны не картинки, а время суток: у них имена.
+      var valley = /^dino-\d+-([a-z]+)\./.exec(bg.name);
+      if (valley && !bg.custom) title = I18N.t('adm.bg.dino.' + valley[1]);
 
       var item = document.createElement('button');
       item.className = 'bgitem';
@@ -1060,7 +1063,8 @@
     add.type = 'button';
     add.innerHTML = '<span class="plus">+</span><span class="t">' + I18N.t('adm.bg.add') + '</span>';
     add.onclick = function () { bgFile.click(); };
-    bgBox.appendChild(add);
+    // Сцена динозавров своя, чужую картинку в неё не поставить.
+    if (!list.some(function (bg) { return /^dino-/.test(bg.name); })) bgBox.appendChild(add);
 
     renderSettings();
   }

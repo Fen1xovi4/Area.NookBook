@@ -282,3 +282,10 @@ test('Ноги идут плавно: стопа в воздухе не меня
   assert.ok(steps > 300, 'динозавры ходят');
   assert.ok(jerks < steps * 0.02, `рывков ${jerks} на ${steps} шагов`);
 });
+
+test('У каждого фона из меню есть вариант сцены, и наоборот', () => {
+  const files = fs.readdirSync(path.join(__dirname, '../assets/backgrounds')).filter(f => f.startsWith('dino-')).sort();
+  assert.deepEqual(files.map(Land.themeOf).sort(), Object.keys(Land.THEMES).sort());
+  assert.equal(Land.themeOf(files[0]), 'day', 'первый — дневной: его получают старые долины');
+  for (const other of [null, undefined, '', '01-0.png', 'up-1.jpg']) assert.equal(Land.themeOf(other), 'day');
+});

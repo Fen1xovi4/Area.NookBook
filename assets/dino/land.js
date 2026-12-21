@@ -318,16 +318,51 @@
 
   const makers = { rock, palm, cycad, pond, log, nest, bones };
 
+  // Фоны долины: время суток и погода. Сцена одна, меняются небо, свет,
+  // дымка и дальний план. Имя — из файла assets/backgrounds/dino-N-<имя>.jpg
+  // (это снимок для выбора в админке). Свет на динозавров нигде не гасим:
+  // рисунок должен читаться и ночью.
+  // sky — горизонт, середина, зенит; sun — [цвет, сила, x, y, z от зрителя];
+  // hemi — [небо, земля, сила]; ridge — ближние и дальние горы, конус;
+  // smoke, cloud — [цвет, непрозрачность]; mote — [цвет, размер];
+  // beam — лучи между деревьями; disc — солнце или луна [цвет, радиус, x, y].
+  const THEMES = {
+    day: {
+      sky: [[.985,.90,.70],[.62,.84,.95],[.25,.60,.90]], fog: '#b3cdd3', exposure: .9,
+      sun: ['#fff0d2',2.6,-14,22,4], hemi: ['#eaf6ff','#b9a36a',1.05],
+      ridge: ['#8bb6b8','#9ec4c6','#789699'], smoke: ['#fff4e6',.75], cloud: ['#ffffff',.8],
+      mote: ['#ffe6a1',.055], beam: [1,1,1], water: 1
+    },
+    sunset: {
+      sky: [[1,.72,.38],[.95,.52,.45],[.36,.34,.62]], fog: '#c79d9f', exposure: .92,
+      sun: ['#ffb070',2.7,-20,13,3], hemi: ['#ffd9c4','#a8785a',.95],
+      ridge: ['#8f6f86','#b58a8e','#76586f'], smoke: ['#ffc9a8',.7], cloud: ['#ffc2a0',.75],
+      mote: ['#ffc46a',.06], beam: [1.25,.8,.55], water: 1, disc: ['#ffe9a8',11,18,17]
+    },
+    night: {
+      sky: [[.22,.34,.52],[.09,.16,.34],[.03,.06,.18]], fog: '#2c4260', exposure: 1.05,
+      sun: ['#b9d2ff',1.35,10,22,2], hemi: ['#a9c4ff','#46536e',.8],
+      ridge: ['#24374f','#2e445e','#1f2f46'], smoke: ['#5d6d8c',.5], cloud: ['#7f95ba',.32],
+      mote: ['#d6ff7a',.1], beam: [.22,.34,.5], water: .5, disc: ['#f6f1d8',7,20,45], stars: .95, lava: .8
+    },
+    volcano: {
+      sky: [[.98,.50,.24],[.55,.26,.27],[.21,.15,.23]], fog: '#8d6259', exposure: .95,
+      sun: ['#ffc49a',2.1,-14,20,4], hemi: ['#ffd2bc','#80584a',.95],
+      ridge: ['#5b4048','#6d4b50','#3d2c35'], smoke: ['#5a474c',.85], cloud: ['#7d5a5a',.6],
+      mote: ['#ff9040',.09], beam: [.9,.4,.22], water: .75, stars: 0, lava: 1, erupt: true
+    }
+  };
+
   // Небо куполом: от тёплой дымки у горизонта к синеве.
   function sky() {
     const g = new T.SphereGeometry(190, 32, 16);
     const m = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, fog: false,
+      uniforms: { low: { value: new T.Vector3() }, mid: { value: new T.Vector3() }, top: { value: new T.Vector3() } },
       vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: [
-        'varying float h;',
+        'varying float h; uniform vec3 low, mid, top;',
         'void main() {',
-        '  vec3 low = vec3(0.985, 0.90, 0.70), mid = vec3(0.62, 0.84, 0.95), top = vec3(0.25, 0.60, 0.90);',
         '  float k = clamp(h, 0., 1.);',
         '  vec3 c = mix(low, mid, smoothstep(0., 0.16, k));',
         '  c = mix(c, top, smoothstep(0.12, 0.6, k));',
@@ -362,6 +397,7 @@
   function farPlan(scene) {
     const group = new T.Group(), rnd = mulberry(77);
     // Layered ridges behind the valley.
+    const ridges = [[], []];
     const far = (color) => { const m = new T.MeshBasicMaterial({ color, fog: false }); m.color.convertSRGBToLinear(); return m; };
     for (let i = 0; i < 16; i++) {
       const x = -150 + i * 20 + rnd() * 12, h = 12 + rnd() * 20, z = -120 - rnd() * 25;
@@ -372,6 +408,7 @@
         points.setXYZ(j,u*h*1.35,h*(v*(.83+.08*Math.sin(u*11+i)+.03*Math.sin(u*35))- .52),points.getZ(j)*h*.55);
       }
       const m = new T.Mesh(ridge, far(i%2 ? '#8bb6b8' : '#9ec4c6'));
+      ridges[i % 2].push(m.material);
       m.position.set(x, h / 2 - 1, z);
       m.rotation.y = rnd()*.6;
       group.add(m);
@@ -393,6 +430,39 @@
     const lava = new T.Mesh(new T.CylinderGeometry(3.3, 3.5, 0.7, 18), far('#ff8a3c'));
     lava.position.y = 19.1;
     volcano.add(lava);
+    // Потоки лавы по склону — видны ночью и при извержении.
+    const flow = { pos: [], index: [] };
+    for (const [a0, reach, w] of [[.25,.62,.1],[-.5,.42,.075],[.95,.36,.07],[-1.2,.5,.08]]) {
+      for (let i=0;i<=24;i++) {
+        const u = reach*i/24, a = a0+.1*Math.sin(u*17+a0*5), half = w*(1-.75*i/24)*(i ? 1 : 1.6);
+        for (const s of [-1,1]) {
+          const b = a+s*half*3.4/(3.4+20*u);
+          const r = .35+3.4+(12*u+11*u*u)*(1+.12*Math.sin(b*9)+.06*Math.sin(b*23+u*5));
+          flow.pos.push(r*Math.sin(b),19-19*u,r*Math.cos(b));
+        }
+        const n = flow.pos.length/3;
+        if (i) flow.index.push(n-4,n-2,n-3,n-3,n-2,n-1);
+      }
+    }
+    const streams = new T.Mesh(new T.BufferGeometry(),far('#ff7a2a'));
+    streams.geometry.setAttribute('position',new T.Float32BufferAttribute(flow.pos,3));
+    streams.geometry.setIndex(flow.index);
+    streams.material.side = T.DoubleSide;
+    streams.material.toneMapped = false;
+    volcano.add(streams);
+    // Зарево над жерлом и фонтан искр.
+    const glow = new T.Sprite(new T.SpriteMaterial({ map: puffTexture(), color: 0xff6a28, transparent: true, opacity: .55, depthWrite: false, fog: false, blending: T.AdditiveBlending }));
+    glow.position.set(0,21,1);
+    glow.scale.set(34,26,1);
+    volcano.add(glow);
+    const bombs = [];
+    for (let i=0;i<70;i++) bombs.push([rnd(),(rnd()-.5)*11,11+rnd()*9]);
+    const fountain = new T.Points(new T.BufferGeometry(),new T.PointsMaterial({
+      map: puffTexture(), color: 0xff7e28, size: 1.7, transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: T.AdditiveBlending
+    }));
+    fountain.geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(bombs.length*3),3));
+    fountain.frustumCulled = false;
+    volcano.add(fountain);
     const smoke = [];
     for (let i = 0; i < 7; i++) {
       const s = new T.Sprite(new T.SpriteMaterial({ map: puffTexture(), color: 0xfff4e6, transparent: true, depthWrite: false, fog: false }));
@@ -418,8 +488,37 @@
       group.add(c);
       clouds.push(c);
     }
+    // Звёзды и диск солнца или луны — за горами.
+    const dots = [];
+    for (let i=0;i<420;i++) {
+      const a = (rnd()-.5)*2.6, y = .06+rnd()*.9;
+      dots.push(168*Math.sin(a)*Math.cos(y),168*Math.sin(y),-168*Math.cos(a)*Math.cos(y));
+    }
+    const stars = new T.Points(new T.BufferGeometry(),new T.PointsMaterial({
+      map: puffTexture(), color: 0xe8f0ff, size: 1.5, transparent: true, depthWrite: false, fog: false, toneMapped: false
+    }));
+    stars.geometry.setAttribute('position',new T.Float32BufferAttribute(dots,3));
+    stars.renderOrder = -9;
+    group.add(stars);
+    const disc = new T.Group();
+    const face = new T.Mesh(new T.CircleGeometry(1,48),new T.MeshBasicMaterial({ fog: false, toneMapped: false, depthWrite: false, transparent: true }));
+    const halo = new T.Sprite(new T.SpriteMaterial({ map: puffTexture(), transparent: true, opacity: .4, depthWrite: false, fog: false, toneMapped: false, blending: T.AdditiveBlending }));
+    halo.scale.set(5.5,5.5,1);
+    halo.renderOrder = -9;
+    face.renderOrder = -8;
+    disc.add(halo,face);
+    // Лунные моря: на солнце их не показываем.
+    const seas = new T.Group();
+    for (const [x,y,r] of [[-.3,.32,.27],[.2,.45,.16],[.36,-.02,.22],[-.2,-.3,.2],[.14,-.5,.13],[-.58,-.04,.12]]) {
+      const sea = new T.Mesh(new T.CircleGeometry(r,24),new T.MeshBasicMaterial({ color: 0xb5ad92, fog: false, toneMapped: false, transparent: true, opacity: .35, depthWrite: false }));
+      sea.position.set(x,y,.01);
+      sea.renderOrder = -7;
+      seas.add(sea);
+    }
+    disc.add(seas);
+    group.add(disc);
     scene.add(group);
-    return { smoke, clouds, group };
+    return { smoke, clouds, group, ridges, cone, lava, volcano, streams, glow, bombs, fountain, stars, disc, face, halo, seas };
   }
 
   function build(scene, renderer) {
@@ -429,9 +528,11 @@
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     scene.fog = new T.Fog(new T.Color('#b3cdd3').convertSRGBToLinear(), 7, 40);
     scene.background = new T.Color('#9fd3ee').convertSRGBToLinear();
-    scene.add(sky());
+    const dome = sky();
+    scene.add(dome);
 
-    scene.add(new T.HemisphereLight(0xeaf6ff, 0xb9a36a, 1.05));
+    const hemi = new T.HemisphereLight(0xeaf6ff, 0xb9a36a, 1.05);
+    scene.add(hemi);
     const sun = new T.DirectionalLight(0xfff0d2, 2.6);
     sun.position.set(-14, 22, 12);
     sun.castShadow = true;
@@ -473,6 +574,50 @@
     motes.frustumCulled=false;
     scene.add(motes);
 
+    let theme;
+    const paint = (color, hex) => color.set(hex).convertSRGBToLinear();
+    // Меняет фон на ходу; незнакомое имя — день.
+    function setTheme(name) {
+      const next = Object.prototype.hasOwnProperty.call(THEMES,name) ? THEMES[name] : THEMES.day;
+      if (next === theme) return;
+      theme = next;
+      ['low','mid','top'].forEach((k,i) => dome.material.uniforms[k].value.fromArray(theme.sky[i]));
+      paint(scene.fog.color,theme.fog);
+      renderer.toneMappingExposure = theme.exposure;
+      // Цвета света three берёт как есть, без перевода из sRGB.
+      sun.color.set(theme.sun[0]);
+      sun.intensity = theme.sun[1];
+      sun.position.x = theme.sun[2]; sun.position.y = theme.sun[3];
+      hemi.color.set(theme.hemi[0]); hemi.groundColor.set(theme.hemi[1]);
+      hemi.intensity = theme.hemi[2];
+      far.ridges.forEach((list,i) => list.forEach(m => paint(m.color,theme.ridge[1-i])));
+      paint(far.cone.material.color,theme.ridge[2]);
+      far.smoke.forEach(s => s.material.color.set(theme.smoke[0]));
+      far.clouds.forEach(c => c.children.forEach(s => {
+        s.material.color.set(theme.cloud[0]);
+        s.material.opacity = theme.cloud[1];
+      }));
+      motes.material.color.set(theme.mote[0]);
+      motes.material.size = theme.mote[1];
+      trail.grade.value.fromArray(theme.beam);
+      far.stars.visible = theme.stars > 0;
+      far.disc.visible = !!theme.disc;
+      if (theme.disc) {
+        const [color,r,x,y] = theme.disc;
+        far.face.material.color.set(color);
+        far.halo.material.color.set(color);
+        far.disc.scale.setScalar(r);
+        far.disc.position.set(x,y,-155);
+        far.seas.visible = theme.stars > 0;
+      }
+      far.streams.visible = far.glow.visible = theme.lava > 0;
+      far.fountain.visible = !!theme.erupt;
+      // При извержении вулкан — главный в кадре: ближе к тропе и крупнее.
+      far.volcano.position.x = theme.erupt ? -10 : -34;
+      far.volcano.scale.setScalar(theme.erupt ? 1.45 : 1);
+    }
+    setTheme('day');
+
     // Время сворачиваем в фазы здесь, в JS: шейдерам и спрайтам не нужен
     // растущий счётчик.
     function update(t, camera, dt) {
@@ -487,7 +632,7 @@
         drift.setXYZ(i,x+.55*Math.sin(t*.6+z),y+.32*Math.sin(t+x),eye-24+((z+camera.userData.rebase-eye+48)%24));
       }
       drift.needsUpdate=true;
-      sun.position.z = eye + 4;
+      sun.position.z = eye + theme.sun[4];
       sun.target.position.z = eye - 11;
       far.group.position.z = eye;
       // The ripple map repeats: keep the offset in 0…1 for GPUs without highp.
@@ -501,15 +646,25 @@
         s.position.set(life * life * 14 + Math.sin(i * 3.3) * 1.2, 20.5 + life * 22, 0);
         const size = 6 + life * 17;
         s.scale.set(size, size, 1);
-        s.material.opacity = 0.75 * Math.sin(life * PI) * (1 - 0.3 * life);
+        s.material.opacity = theme.smoke[1] * Math.sin(life * PI) * (1 - 0.3 * life);
       });
       far.clouds.forEach(c => {
         c.position.x += c.userData.drift * dt;
         if (c.position.x > 170) c.position.x = -170;
       });
-      water.material.envMapIntensity = 1.2 + 0.25 * Math.sin(t * 0.9);
+      water.material.envMapIntensity = theme.water * (1.2 + 0.25 * Math.sin(t * 0.9));
+      if (theme.stars) far.stars.material.opacity = theme.stars * (.88 + .12 * Math.sin(t * 1.7));
+      if (theme.lava) far.glow.material.opacity = theme.lava * (.45 + .1 * Math.sin(t * 2.3) + .05 * Math.sin(t * 5.1));
+      if (theme.erupt) {
+        const place = far.fountain.geometry.attributes.position;
+        far.bombs.forEach(([phase,side,up],i) => {
+          const s = (t * .38 + phase) % 1 * 2.6;
+          place.setXYZ(i,side*s*.55,19+up*s-6.5*s*s,2+Math.abs(side)*.2*s);
+        });
+        place.needsUpdate = true;
+      }
     }
-    return { update, sun };
+    return { update, sun, setTheme };
   }
 
   // The wide, fixed view defines navigation bounds independently of the tour.
@@ -576,7 +731,10 @@
   }
 
   window.DinoLand = {
-    OBSTACLES, SPOTS, nearest, build, aim, tour, puffTexture,
+    OBSTACLES, SPOTS, THEMES, nearest,
+    // dino-3-night.jpg → night
+    themeOf: name => (/^dino-\d+-([a-z]+)\./.exec(name || '') || [])[1] || 'day',
+    build, aim, tour, puffTexture,
     // Арена с запасом: сетка дорог покрывает её целиком (см. walk.js).
     X_HALF: 16, Z_FAR: -12, Z_NEAR: 8
   };
