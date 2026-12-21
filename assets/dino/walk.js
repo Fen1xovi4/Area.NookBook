@@ -71,6 +71,15 @@
 
   function stamp(dinos, self, margin) {
     busy.fill(0);
+    // Зритель и пара шагов перед ним — тоже препятствие.
+    if (self.viewer) {
+      const z = self.viewer.z - 3, x = NatureTrail.path(z), r = margin + 2.6;
+      if (z > Land.Z_FAR && z - r < Land.Z_NEAR) {
+        for (let j = rowOf(z - r); j <= rowOf(z + r); j++) for (let i = colOf(x - r); i <= colOf(x + r); i++) {
+          if (Math.hypot(cellX(i) - x, cellZ(j) - z) < r) busy[j * COLS + i] = 1;
+        }
+      }
+    }
     for (const d of dinos) {
       if (d === self || d.state === 'new') continue;
       // Идущего обходим ближе: он успеет уйти.
@@ -84,6 +93,12 @@
       }
     }
   }
+
+  // Место перед зрителем на тропе: туда не ходят и там не стоят.
+  const ahead = (d, x, z, gap) => {
+    const dz = d.viewer ? d.viewer.z - z : -1;
+    return dz > -1 && dz < 9 && Math.abs(x - NatureTrail.path(z)) < gap;
+  };
 
   // Тому, кто ещё идёт в поле из-за кадра, боковой край не помеха (sides).
   let sides = true;
@@ -373,9 +388,18 @@
           if (score<best) { best=score; goal=[x,z]; }
         }
       }
+      const front = this.viewer ? this.viewer.z - this.z : -1;
+      const shown = front > 0 && front < 20;
+      // 1 — идти прямо на зрителя, −1 — прочь от него.
+      // Отставший не обгоняет зрителя: иначе в кадр он входит хвостом.
+      const overtakes = z => this.viewer && front <= 0 && front > -16 && z < this.viewer.z + 1;
+      const toward = (x, z) => {
+        const vx = this.viewer.x - this.x, dx = x - this.x, dz = z - this.z;
+        return (vx * dx + front * dz) / ((Math.hypot(vx, front) * Math.hypot(dx, dz)) || 1);
+      };
       if (!goal && Math.random() < 0.4) {
         const want = this.profile.meat ? 'drink' : Math.random() < 0.65 ? 'graze' : 'drink';
-        const list = Land.SPOTS.filter(o => o.kind === want && !o.taken);
+        const list = Land.SPOTS.filter(o => o.kind === want && !o.taken && !overtakes(o.at[1]) && (!shown || toward(o.at[0], o.at[1]) > -0.3));
         spot = list[Math.floor(Math.random() * list.length)];
         if (spot) {
           // Встаём так, чтобы морда дотянулась, а тело не упёрлось в берег.
@@ -393,12 +417,23 @@
           } else spot = null;
         }
       }
-      for (let n = 0; n < 24 && !goal; n++) {
+      // На виду у зрителя из нескольких мест выбираем то, куда идти поперёк
+      // и чуть навстречу: виден бок с рисунком, а не хвост.
+      let best = -Infinity, found = 0;
+      for (let n = 0; n < 24 && (shown ? found < 8 : !goal); n++) {
+        if (spot) break;
         const z = field.far + m + Math.random() * Math.max(0, field.near - field.far - 2 * m);
         const x = (Math.random() * 2 - 1) * Math.max(0.3, wide(z) - m);
-        if (Math.hypot(x - this.x, z - this.z) > 3.5 && edge(x, z) > this.rad + 0.3 && reached(x, z, r + 0.3)) goal = [x, z];
+        if (Math.hypot(x - this.x, z - this.z) > 3.5 && edge(x, z) > this.rad + 0.3 && reached(x, z, r + 0.3)
+          && ((n > 16 && !goal) || !(ahead(this, x, z, s + 1.2) || overtakes(z)))) {
+          const score = shown ? -Math.abs(toward(x, z) - 0.2) : 0;
+          found++;
+          if (score > best) { best = score; goal = [x, z]; }
+        }
       }
       if (!goal) return this.wait(dinos, t);
+      // Все дороги ведут прочь от зрителя — постоит лицом к нему, пропустит.
+      if (shown && !spot && best > -Infinity && best < -0.6 && !ahead(this, this.x, this.z, s * 0.6 + 0.8)) return this.stop(t, true);
       if (spot) { spot.taken = true; this.spot = spot; }
       this.fails = 0;
       this.goal = goal;
@@ -465,6 +500,12 @@
       } else if (long) {
         const dice = Math.random();
         this.act = dice < this.profile.voice ? 'roar' : dice < 0.75 ? 'look' : 'rest';
+        // Остановился на виду — повернулся к зрителю вполоборота.
+        const dz = this.viewer ? this.viewer.z - this.z : -1;
+        if (dz > 2 && dz < 18) {
+          const at = Math.atan2(this.viewer.x - this.x, dz);
+          this.face = at + clamp(wrap(this.heading - at), -0.7, 0.7);
+        }
       }
       this.until = t + (long ? 3.5 + Math.random() * 5 : 0.7 + Math.random() * 1.2);
       if (this.act === 'roar') this.until = t + 2.6;
@@ -484,7 +525,8 @@
         this.until = t;
       }
       if (this.state === 'idle') {
-        if (t > this.until) this.roam(dinos, t);
+        // Стоит на тропе перед зрителем — уступает дорогу.
+        if (t > this.until || (!(t < this.welcome) && ahead(this, this.x, this.z, this.scale * 0.6 + 0.8))) this.roam(dinos, t);
         return;
       }
       // Идём. Раз в пару секунд сверяем дорогу с тем, кто где стоит сейчас.
@@ -547,6 +589,16 @@
           slow = Math.min(slow, 1 - close * ahead);
           steer += (hx * dz - hz * dx >= 0 ? 1 : -1) * close * ahead;
         }
+        // Перед зрителем — так же: не вплотную к объективу.
+        if (this.viewer) {
+          const dx = this.viewer.x - this.x, dz = this.viewer.z - this.z, dist = Math.hypot(dx, dz) || 1e-6;
+          const gap = dist - this.scale - 2, ahead = (dx * hx + dz * hz) / dist;
+          if (gap < look && ahead > 0.25) {
+            const close = 1 - Math.max(0, gap) / look;
+            slow = Math.min(slow, 1 - 0.8 * close * ahead);
+            steer += (hx * dz - hz * dx >= 0 ? 1 : -1) * close * ahead;
+          }
+        }
         want += clamp(steer, -1, 1) * 0.9;
       }
       const diff = wrap(want - this.heading);
@@ -607,15 +659,19 @@
       this.gait += pace * dt / stride * TAU / 1.58;
 
       let airborne = false;
+      const ease = 1 - Math.exp(-dt / 0.12);
       const need = [0, 0];
       this.rig.legs.forEach((l, i) => {
         const f = this.feet[i], hx = f.hx, hz = f.hz;
         this.home(l, f);
         // «Дом» стопы едет вместе с телом — и по прямой, и на развороте.
-        f.vx += ((f.hx - hx) / dt - f.vx) * 0.5;
-        f.vz += ((f.hz - hz) / dt - f.vz) * 0.5;
+        // Скорость сглажена, а упреждение растёт с ней плавно: иначе точка
+        // приземления прыгает на каждом повороте и нога дёргается в воздухе.
+        f.vx += ((f.hx - hx) / dt - f.vx) * ease;
+        f.vz += ((f.hz - hz) / dt - f.vz) * ease;
         const speed = Math.hypot(f.vx, f.vz), moving = speed > 0.15;
-        const ux = moving ? f.vx / speed : 0, uz = moving ? f.vz / speed : 0;
+        const lead = speed > 1e-6 ? clamp((speed - 0.05) / 0.55, 0, 1) / speed : 0;
+        const ux = f.vx * lead, uz = f.vz * lead;
         if (f.air) {
           airborne = true;
           f.s = Math.min(1, f.s + dt / f.time);
@@ -637,8 +693,10 @@
         }
         if (f.air) return;
         // Стопа отстала по ходу на полшага — или уехала вбок.
-        const lag = moving ? Math.max(dx * ux + dz * uz, Math.abs(dx * uz - dz * ux) * 1.2) / (stride * 0.48)
-          : off / (stride * (this.still > 0.35 ? 0.1 : 0.5));
+        // Или вот-вот перестанет доставать: шагаем раньше, чем её потащит.
+        const lag = Math.max(off / (limit * 0.85), moving
+          ? Math.max(dx * f.vx + dz * f.vz, Math.abs(dx * f.vz - dz * f.vx) * 1.2) / speed / (stride * 0.48)
+          : off / (stride * (this.still > 0.35 ? 0.1 : 0.5)));
         f.time = moving ? clamp(0.6 * stride / speed, 0.16, 0.5) : 0.3;
         const pair = this.pairs[0].includes(i) ? 0 : 1;
         need[pair] = Math.max(need[pair], lag);
@@ -788,14 +846,23 @@
             d.shove(k,dx*over/dist,dz*over/dist);
           }
         }
-        Land.nearest(d.cx(k), d.cz(k), hit);
-        if (hit.d < d.rad) { most = Math.max(most, d.rad - hit.d); d.shove(k, hit.x * (d.rad - hit.d), hit.z * (d.rad - hit.d)); }
         const x = d.cx(k), z = d.cz(k);
         const side = wide(z) - Math.abs(x) - d.rad * 0.9;
         if (side < 0 && !d.guest) d.shove(k, x > 0 ? side : -side, 0);
         const back = z - field.far - d.rad * 0.9, front = field.near - z - d.rad * 0.9;
         if (back < 0) d.shove(k, 0, -back);
         if (front < 0) d.shove(k, 0, front);
+      }
+      // Препятствие — последним: оно твёрдое, а край поля — нет. В щель
+      // между ними, что уже тела (у гнезда), не пускаем: сдвигаем вдоль края
+      // ровно на столько, сколько не хватает места.
+      for (let k = 0; k < 3; k++) {
+        const over = d.rad - Land.nearest(d.cx(k), d.cz(k), hit);
+        if (over <= 0) continue;
+        most = Math.max(most, over);
+        d.shove(k, hit.x * over, hit.z * over);
+        const lack = d.rad * 0.9 - wide(d.cz(k)) + Math.abs(d.cx(k));
+        if (lack > 0 && !d.guest) d.z += (hit.z < 0 ? -1 : 1) * Math.min(0.15, lack / Math.max(0.3, Math.abs(hit.z)));
       }
     }
     return most;

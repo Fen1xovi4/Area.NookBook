@@ -19,6 +19,9 @@ const kinds = DinoModels.kinds;
 
 // Случайность с зерном: прогон повторяется один в один.
 function seed(n) {
+  // Места у воды мог занять динозавр из прошлого теста: от этого прогоны
+  // зависели бы от порядка тестов.
+  for (const o of Land.SPOTS) o.taken = false;
   vm.runInContext(`(function () { let s = ${n};
     Math.random = function () { s |= 0; s = s + 0x6D2B79F5 | 0;
       let x = Math.imul(s ^ s >>> 15, 1 | s); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
@@ -253,4 +256,29 @@ test('У каждого динозавра свой скелет, рисунок
     a.dispose();
     b.dispose();
   }
+});
+
+test('Ноги идут плавно: стопа в воздухе не меняет скорость рывком', t => {
+  seed(7);
+  const field = camera(16 / 9), view = camera(16 / 9), dt = 1 / 60, dinos = [];
+  Land.aim(view, 16 / 9, true);
+  const tour = Land.tour(view, field);
+  for (const name of kinds) Walk.create({ name }, null, 1, d => { d.enter(field, dinos, 0, true); dinos.push(d); });
+  let jerks = 0, steps = 0;
+  const last = new Map();
+  for (let n = 1; n <= 60 * 60; n++) {
+    const before = dinos.map(d => d.feet.map(f => [f.x, f.z, f.air]));
+    tour.update(dinos, n * dt, dt);
+    dinos.forEach((d, i) => d.feet.forEach((f, k) => {
+      const [x, z, air] = before[i][k], key = i + ':' + k, was = last.get(key);
+      const vx = (f.x - x) / dt / d.scale, vz = (f.z - z) / dt / d.scale;
+      if (!air && f.air) steps++;
+      // Скачок больше пяти полудлин тела в секунду за один кадр виден глазом.
+      if (was && Math.hypot(vx - was[0], vz - was[1]) > 5) jerks++;
+      last.set(key, [vx, vz]);
+    }));
+  }
+  t.diagnostic(`рывков ${jerks} на ${steps} шагов`);
+  assert.ok(steps > 300, 'динозавры ходят');
+  assert.ok(jerks < steps * 0.02, `рывков ${jerks} на ${steps} шагов`);
 });

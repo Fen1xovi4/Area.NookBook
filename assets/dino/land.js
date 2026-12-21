@@ -72,7 +72,17 @@
           shader.vertexShader = 'varying vec3 surface;\n'+shader.vertexShader.replace(
             '#include <begin_vertex>', '#include <begin_vertex>\n surface = position;');
           shader.fragmentShader = 'varying vec3 surface;\n'+shader.fragmentShader.replace(
-            '#include <color_fragment>',`
+            '#include <color_fragment>', name === 'rock' ? `
+              #include <color_fragment>
+              // Stone: broad stains, fine grain and a little moss on top.
+              vec3 p = surface;
+              float stain = sin(p.x*4.1+2.*sin(p.y*3.3+p.z*2.))*sin(p.z*4.7+1.7*sin(p.x*2.9+p.y));
+              vec3 cell = floor(p*34.);
+              float speck = fract(52.982*fract(dot(cell,vec3(.06711,.00584,.03217))));
+              float moss = smoothstep(.45,.85,p.y+.16*stain)*smoothstep(-.3,.5,stain);
+              diffuseColor.rgb *= .94+.13*stain+.12*(speck-.5);
+              diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.16,.23,.07),.55*moss);
+            ` : `
               #include <color_fragment>
               vec3 p = surface;
               float cut = sin(p.x*66.+p.z*55.+1.6*sin(p.y*8.+p.z*21.));
@@ -334,15 +344,19 @@
   let puffMap;
   function puffTexture() {
     if (puffMap) return puffMap;
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.55, 'rgba(255,255,255,0.55)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 128, 128);
-    return (puffMap = new T.CanvasTexture(c));
+    // Считаем сами, не через canvas: тот хранит цвет умноженным на альфу, и
+    // у полупрозрачного белого появлялась цветная крапинка на облаках.
+    const n = 128, data = new Uint8Array(n * n * 4).fill(255);
+    for (let i = 0; i < n * n; i++) {
+      const r = Math.min(1, Math.hypot(i % n - 63.5, Math.floor(i / n) - 63.5) / 63);
+      data[i * 4 + 3] = Math.round(255 * (r < 0.55 ? 1 - 0.45 * r / 0.55 : 0.55 * (1 - r) / 0.45));
+    }
+    puffMap = new T.DataTexture(data, n, n, T.RGBAFormat);
+    puffMap.magFilter = T.LinearFilter;
+    puffMap.minFilter = T.LinearMipmapLinearFilter;
+    puffMap.generateMipmaps = true;
+    puffMap.needsUpdate = true;
+    return puffMap;
   }
 
   function farPlan(scene) {
@@ -390,8 +404,15 @@
     // Облака.
     const clouds = [];
     for (let i = 0; i < 7; i++) {
-      const c = new T.Sprite(new T.SpriteMaterial({ map: puffTexture(), color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
-      c.scale.set(34 + rnd() * 30, 9 + rnd() * 6, 1);
+      // Облако — несколько клубов: крупный посередине, мельче по краям.
+      const c = new T.Group(), w = 34 + rnd() * 30, h = 9 + rnd() * 6;
+      for (let k = -2; k <= 2; k++) {
+        const s = new T.Sprite(new T.SpriteMaterial({ map: puffTexture(), color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, fog: false, toneMapped: false }));
+        const big = 1 - Math.abs(k) * 0.24;
+        s.scale.set(w * 0.52 * big, h * 1.35 * big, 1);
+        s.position.set(k * w * 0.19, h * (0.24 * big + 0.12 * rnd()), 0);
+        c.add(s);
+      }
       c.position.set(-150 + rnd() * 300, 38 + rnd() * 26, -140);
       c.userData.drift = 0.25 + rnd() * 0.35;
       group.add(c);
@@ -406,7 +427,7 @@
     renderer.toneMappingExposure = 0.9;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
-    scene.fog = new T.Fog(new T.Color('#bbdacc').convertSRGBToLinear(), 7, 33);
+    scene.fog = new T.Fog(new T.Color('#b3cdd3').convertSRGBToLinear(), 7, 40);
     scene.background = new T.Color('#9fd3ee').convertSRGBToLinear();
     scene.add(sky());
 
@@ -511,17 +532,20 @@
   // Simulation stays in local coordinates. Wrap only once a model has
   // passed completely behind the viewer, out of sight in the next valley.
   function tour(camera, field) {
-    let distance = 0, yaw = 0, pitch = -.045, pace = .85, watching;
+    let distance = 0, yaw = 0, pitch = -.045, pace = .85, patience = 6, watching;
     function update(dinos,t,dt) {
       const z = 12 - (distance % 32), x = NatureTrail.path(z);
-      let focus = null, best = Infinity;
+      let focus = null, best = Infinity, blocked = false;
       for (const d of dinos) {
         if (d.lap === undefined) d.lap = Math.ceil((distance+d.z-16)/32);
         if (distance + d.z - 32*d.lap > 16) d.lap++;
         const dz = 12-distance-d.z+32*d.lap;
         const dx = d.x-x;
         d.viewer = {x, z:d.z+dz};
-        const score = Math.abs(dz-9)+Math.abs(dx)*.8 - (d.welcome>t ? 10 : 0) - (watching===d ? 1.8 : 0);
+        // How much of its face it shows: 1 towards the viewer, -1 its back.
+        const facing = (dz*Math.cos(d.heading)-dx*Math.sin(d.heading)) / (Math.hypot(dx,dz) || 1);
+        if (dz>0 && dz<d.scale*1.3+2.5 && Math.abs(dx)<d.scale*.8+.8) blocked = true;
+        const score = Math.abs(dz-5-2*d.scale)+Math.abs(dx)*.8 + 5*Math.max(0,-facing-.2) - (d.welcome>t ? 10 : 0) - (watching===d ? 1.8 : 0);
         if (dz>(watching===d ? 2.6 : 4) && dz<24 && score<best && Math.abs(dx)<dz*.86) {
           focus = d; best = score;
         }
@@ -532,7 +556,11 @@
       const turn = focus ? Math.atan2(focus.x-x+lead*Math.sin(focus.heading),
         focus.viewer.z-focus.z-lead*Math.cos(focus.heading)) : 0;
       yaw += (Math.max(-.46,Math.min(.46,turn)) - yaw)*(1-Math.exp(-dt*1.4));
-      pace += ((focus && best<4 ? .42 : .95)-pace)*(1-Math.exp(-dt*2));
+      // Let an animal on the trail walk off instead of pushing into it,
+      // but never wait for more than a few seconds.
+      patience = Math.max(0,Math.min(6,patience+(blocked ? -dt : dt*.5)));
+      const wait = blocked && patience>0;
+      pace += ((wait ? .06 : focus && best<4 ? .42 : .95)-pace)*(1-Math.exp(-dt*2));
       // Keep the head of a nearby long-neck in view as it passes.
       const lift = focus && focus.kind==='brachiosaurus' ? .16 : -.045;
       pitch += (lift-pitch)*(1-Math.exp(-dt*1.25));

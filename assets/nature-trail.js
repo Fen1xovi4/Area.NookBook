@@ -285,12 +285,19 @@
       // A three-toed track in the soil, in alternating left and right steps.
       if (!forest) for (let j=0;j<7;j++) {
         const z = -3-j*1.25, x = center(z)+(j%2 ? .4 : -.15);
-        for (const a of [-.54,0,.54]) {
-          const toe = vertex(x,.012,z,0x966742,1);
-          vertex(x-.065+Math.sin(a)*.21,.012,z-.2,0xa37e50,1);
-          vertex(x+Math.sin(a)*.45,.012,z-Math.cos(a)*.45,0x986842,1);
-          vertex(x+.065+Math.sin(a)*.21,.012,z-.2,0xa37e50,1);
+        // Long toes growing out of a round heel, only a shade darker than soil.
+        for (const [a,len] of [[-.5,.5],[0,.66],[.5,.5]]) {
+          const s = Math.sin(a), c = Math.cos(a), toe = vertex(x,.012,z+.06,0xb8935f,1);
+          vertex(x+s*len*.55-c*.07,.012,z-c*len*.55-s*.07,0xb8935f,1);
+          vertex(x+s*len,.012,z-c*len,0xa98352,1);
+          vertex(x+s*len*.55+c*.07,.012,z-c*len*.55+s*.07,0xb8935f,1);
           quad(toe,toe+1,toe+2,toe+3);
+        }
+        const heel = vertex(x,.013,z,0xb08a58,1);
+        for (let i=0;i<=8;i++) {
+          const a = i*tau/8;
+          vertex(x+Math.sin(a)*.12,.013,z+Math.cos(a)*.15,0xb8935f,1);
+          if (i) indices.push(heel,heel+i,heel+i+1);
         }
       }
       // Branches are tapered tubes. Crown leaves curve away from the stem.
